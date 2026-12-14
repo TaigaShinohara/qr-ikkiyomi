@@ -254,4 +254,65 @@ class CodeClassifierTest {
         val raw = "geo:35.681,139.767?q=35.681,139.767"
         assertEquals("場所: 35.681,139.767", CodeClassifier.summary(raw, CodeKind.GEO))
     }
+
+    // ---- v0.5.4 (GAP_GAMMA): URL scheme / userinfo for the sheet ----
+
+    @Test
+    fun parseUrl_reports_the_scheme_as_written() {
+        assertEquals("https", CodeClassifier.parseUrl("https://example.com/page")!!.scheme)
+        assertEquals("http", CodeClassifier.parseUrl("http://example.com")!!.scheme)
+        assertEquals("https", CodeClassifier.parseUrl("HTTPS://example.com")!!.scheme)
+        // A bare host carries no scheme; the sheet must not invent one.
+        assertEquals(null, CodeClassifier.parseUrl("example.com/path")!!.scheme)
+    }
+
+    @Test
+    fun parseUrl_detects_userinfo_and_keeps_the_real_host() {
+        val info = CodeClassifier.parseUrl("https://bank.example@evil.example.net/login")!!
+        assertTrue(info.hasUserInfo)
+        assertEquals("evil.example.net", info.host)
+        assertEquals("https", info.scheme)
+    }
+
+    @Test
+    fun parseUrl_no_userinfo_in_ordinary_urls() {
+        assertTrue(!CodeClassifier.parseUrl("https://example.com/@user")!!.hasUserInfo)
+        assertTrue(!CodeClassifier.parseUrl("https://example.com:8080/x")!!.hasUserInfo)
+        assertEquals("example.com", CodeClassifier.parseUrl("https://example.com:8080/x")!!.host)
+    }
+
+    // ---- v0.5.4 (GAP_GAMMA): contact address extraction ----
+
+    @Test
+    fun contactAddress_joins_vcard_components() {
+        val raw = "BEGIN:VCARD\nVERSION:3.0\nFN:山田太郎\n" +
+            "ADR;TYPE=HOME:;;千代田1-1;千代田区;東京都;100-0001;日本\nEND:VCARD"
+        assertEquals("千代田1-1 千代田区 東京都 100-0001 日本", CodeClassifier.contactAddress(raw))
+    }
+
+    @Test
+    fun contactAddress_keeps_escaped_separators_inside_a_component() {
+        val raw = "BEGIN:VCARD\nVERSION:3.0\nFN:山田太郎\n" +
+            "ADR:;;桜木町\\;1番地;横浜市;;;\nEND:VCARD"
+        assertEquals("桜木町;1番地 横浜市", CodeClassifier.contactAddress(raw))
+    }
+
+    @Test
+    fun contactAddress_mecard_free_text() {
+        val raw = "MECARD:N:山田,太郎;ADR:東京都千代田区千代田1-1;;"
+        assertEquals("東京都千代田区千代田1-1", CodeClassifier.contactAddress(raw))
+    }
+
+    @Test
+    fun contactAddress_absent_or_empty_is_null() {
+        assertEquals(
+            null,
+            CodeClassifier.contactAddress("BEGIN:VCARD\nVERSION:3.0\nFN:山田太郎\nEND:VCARD"),
+        )
+        assertEquals(null, CodeClassifier.contactAddress("MECARD:N:山田,太郎;TEL:09012345678;;"))
+        assertEquals(
+            null,
+            CodeClassifier.contactAddress("BEGIN:VCARD\nVERSION:3.0\nADR:;;;;;;\nEND:VCARD"),
+        )
+    }
 }

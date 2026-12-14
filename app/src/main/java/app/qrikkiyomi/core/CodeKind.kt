@@ -29,6 +29,19 @@ data class UrlInfo(
     /** Punycode form of the host when the visible host contains non-ASCII. */
     val punycodeHost: String?,
     val isShortener: Boolean,
+    /**
+     * v0.5.4 (GAP_GAMMA): the scheme exactly as written ("https" /
+     * "http", lowercased), or null for a bare host — the sheet shows
+     * it apart from the host so the connection kind is visible before
+     * opening, without any online check.
+     */
+    val scheme: String? = null,
+    /**
+     * v0.5.4 (GAP_GAMMA): the authority carries userinfo ("user@host").
+     * What a reader sees first in such a URL is NOT the destination —
+     * the host is what follows the last "@" — so the sheet says so.
+     */
+    val hasUserInfo: Boolean = false,
 ) {
     val hasWarning: Boolean get() = punycodeHost != null || isShortener
 }
@@ -240,8 +253,21 @@ object CodeClassifier {
         // extracted manually here instead.
         val afterScheme = t.substringAfter("://", t)
         val hostPort = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        // v0.5.4 (GAP_GAMMA): userinfo ("user@host") — the host is what
+        // follows the LAST "@", and the sheet warns because the visible
+        // head of such a URL is not the destination.
+        val hasUserInfo = hostPort.contains('@')
         val host = hostPort.substringAfterLast('@').substringBefore(':')
         if (host.isEmpty() || !host.contains('.')) return null
+        // v0.5.4 (GAP_GAMMA): the scheme as written, for the sheet's
+        // scheme/host split display; a bare host has none (the openable
+        // URL below assumes https, but the sheet does not pretend the
+        // code said so).
+        val scheme = if (t.contains("://")) {
+            t.substringBefore("://").lowercase(Locale.ROOT).ifEmpty { null }
+        } else {
+            null
+        }
         val lowerHost = host.lowercase(Locale.ROOT)
         val puny = if (host.any { it.code > 127 }) {
             try { IDN.toASCII(host) } catch (e: Exception) { null }
@@ -257,6 +283,8 @@ object CodeClassifier {
             host = host,
             punycodeHost = puny,
             isShortener = lowerHost in SHORTENERS,
+            scheme = scheme,
+            hasUserInfo = hasUserInfo,
         )
     }
 
@@ -315,6 +343,51 @@ object CodeClassifier {
         } else {
             lineValue(t, key)
         }
+    }
+
+    /**
+     * v0.5.4 (GAP_GAMMA): the contact's postal address as one plain
+     * string a maps app can search for, or null when the code carries
+     * none. A vCard ADR is structured (PO box; extended; street; city;
+     * region; postal code; country) — the non-empty components join
+     * with spaces, in the order written. A MECARD ADR is free text and
+     * is used as written. Escaped separators inside a component
+     * ("\;") must not split it, so the split honours backslashes and
+     * each component is unescaped afterwards.
+     */
+    fun contactAddress(raw: String): String? {
+        val t = raw.trim()
+        return if (t.startsWith("MECARD:", ignoreCase = true)) {
+            parseEscapedFields(t.substringAfter(':'))["ADR"]
+                ?.trim()?.ifEmpty { null }
+        } else {
+            val line = t.lineSequence().map { it.trim() }.firstOrNull { l ->
+                val name = l.substringBefore(':').substringBefore(';')
+                name.equals("ADR", ignoreCase = true) && l.contains(':')
+            } ?: return null
+            splitEscaped(line.substringAfter(':'), ';')
+                .map { unescapeTextValue(it).trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(" ")
+                .ifEmpty { null }
+        }
+    }
+
+    /** Splits on [sep] occurrences that are not backslash-escaped. */
+    internal fun splitEscaped(value: String, sep: Char): List<String> {
+        val out = mutableListOf<String>()
+        val sb = StringBuilder()
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            when {
+                c == '\\' && i + 1 < value.length -> { sb.append(c); sb.append(value[i + 1]); i += 2 }
+                c == sep -> { out += sb.toString(); sb.clear(); i++ }
+                else -> { sb.append(c); i++ }
+            }
+        }
+        out += sb.toString()
+        return out
     }
 
     fun eventField(raw: String, key: String): String? = lineValue(raw, key)
