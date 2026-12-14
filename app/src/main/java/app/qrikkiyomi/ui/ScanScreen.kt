@@ -104,6 +104,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import app.qrikkiyomi.core.AppearanceTracker
+import app.qrikkiyomi.core.AutoCopy
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.CodeKind
 import app.qrikkiyomi.core.Entry
@@ -353,6 +354,7 @@ fun ScanScreen(
     onSharedImageConsumed: () -> Unit,
     autoSaveHistory: Boolean,
     autoSaveOnDetect: Boolean,
+    autoCopyOnDetect: Boolean,
     vibrateOnDetect: Boolean,
     multiHintDone: Boolean,
     onMultiHintDone: () -> Unit,
@@ -535,6 +537,21 @@ fun ScanScreen(
         fresh.forEach { onScanned(entryOf(it)) }
     }
 
+    // v0.5.4 (GAP_GAMMA): auto-copy on read, the clipboard counterpart
+    // of saveAppeared. The firing rule is core/AutoCopy's (setting on,
+    // not in ledger mode, exactly one fresh code); the feedback is the
+    // same "コピーしました" toast the manual copy actions use. The
+    // app is in the foreground whenever this runs, which is what
+    // Android 10+'s clipboard rules require of the writer.
+    fun autoCopyAppeared(fresh: List<DetectedCode>) {
+        val value = AutoCopy.valueToCopy(
+            enabled = autoCopyOnDetect,
+            continuousMode = state.continuousMode,
+            freshRaws = fresh.map { it.rawValue },
+        ) ?: return
+        copyToClipboard(context, value)
+    }
+
     // ---- Phase 2: continuous-scan / ledger mode (§2.3) ----
 
     /**
@@ -630,7 +647,9 @@ fun ScanScreen(
             state.fromImageNote = if (list.isEmpty()) "画像の中にコードは見つかりませんでした" else null
             // A fresh image is a fresh appearance for everything in it.
             state.appearanceTracker.reset()
-            saveAppeared(freshAppeared(list))
+            val freshFromImage = freshAppeared(list)
+            saveAppeared(freshFromImage)
+            autoCopyAppeared(freshFromImage)
             return
         }
 
@@ -673,6 +692,7 @@ fun ScanScreen(
             ledgerFeed(fresh)
         } else {
             saveAppeared(fresh)
+            autoCopyAppeared(fresh)
         }
     }
 
@@ -1725,6 +1745,9 @@ fun ScanScreen(
                 alreadySaved = state.selectedAlreadySaved,
                 // v0.4.4 (MINIMAL J-1): the sheet's raw block starts folded.
                 collapseRawByDefault = true,
+                // v0.5.4 (GAP_GAMMA): the read code itself, as a QR,
+                // under the actions.
+                showQrPreview = true,
                 onMakeQrFromText = { text ->
                     state.selected = null
                     onMakeQrFromText(text)

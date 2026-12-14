@@ -32,6 +32,8 @@ fun SettingsScreen(
     onToggleAutoSaveOnDetect: (Boolean) -> Unit,
     autoSaveHistory: Boolean,
     onToggleAutoSave: (Boolean) -> Unit,
+    autoCopyOnDetect: Boolean,
+    onToggleAutoCopyOnDetect: (Boolean) -> Unit,
     vibrateOnDetect: Boolean,
     onToggleVibrate: (Boolean) -> Unit,
     warnOnLedgerDuplicate: Boolean,
@@ -89,6 +91,25 @@ fun SettingsScreen(
                 )
             }
             Switch(checked = autoSaveHistory, onCheckedChange = onToggleAutoSave)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                // v0.5.4 (GAP_GAMMA): auto-copy on read. The
+                // description keeps only the two facts the label
+                // cannot say: it fires for a single read only (this
+                // app reads many codes at once, and a crowd has no
+                // "the" result to copy), and ledger mode is exempt
+                // (the firing rule is core/AutoCopy's).
+                Text("読んだら自動でコピー", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "読み取りが1件のときだけです。連続スキャン中は働きません",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = autoCopyOnDetect, onCheckedChange = onToggleAutoCopyOnDetect)
         }
 
         Spacer(Modifier.height(16.dp))

@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
                 var autoSave by remember { mutableStateOf(store.autoSaveHistory) }
                 var autoSaveOnDetect by remember { mutableStateOf(store.autoSaveOnDetect) }
+                var autoCopy by remember { mutableStateOf(store.autoCopyOnDetect) }
                 var vibrate by remember { mutableStateOf(store.vibrateOnDetect) }
                 var autoDeleteDays by remember { mutableStateOf(store.autoDeleteDays) }
                 var multiHintDone by remember { mutableStateOf(store.multiHintDone) }
@@ -307,6 +308,7 @@ class MainActivity : ComponentActivity() {
                                 onSharedImageConsumed = { sharedImageUri = null },
                                 autoSaveHistory = autoSave,
                                 autoSaveOnDetect = autoSaveOnDetect,
+                                autoCopyOnDetect = autoCopy,
                                 vibrateOnDetect = vibrate,
                                 multiHintDone = multiHintDone,
                                 onMultiHintDone = {
@@ -417,6 +419,11 @@ class MainActivity : ComponentActivity() {
                                 onToggleAutoSave = { v ->
                                     autoSave = v
                                     store.autoSaveHistory = v
+                                },
+                                autoCopyOnDetect = autoCopy,
+                                onToggleAutoCopyOnDetect = { v ->
+                                    autoCopy = v
+                                    store.autoCopyOnDetect = v
                                 },
                                 vibrateOnDetect = vibrate,
                                 onToggleVibrate = { v ->

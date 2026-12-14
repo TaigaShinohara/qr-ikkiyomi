@@ -173,6 +173,17 @@ class Store(context: Context) {
         get() = prefs.getBoolean("autoSaveOnDetect", true)
         set(v) { prefs.edit().putBoolean("autoSaveOnDetect", v).apply() }
 
+    /**
+     * v0.5.4 (GAP_GAMMA): copy a freshly read code to the clipboard
+     * automatically. Default OFF — unlike auto-save (which writes to
+     * this app's own history), the clipboard is shared with every
+     * other app, so taking it over is the user's explicit choice.
+     * The firing rule itself is core/AutoCopy.
+     */
+    var autoCopyOnDetect: Boolean
+        get() = prefs.getBoolean("autoCopyOnDetect", false)
+        set(v) { prefs.edit().putBoolean("autoCopyOnDetect", v).apply() }
+
     /** Vibrate once when the detection set grows (UX-2 / R-2). Default on. */
     var vibrateOnDetect: Boolean
         get() = prefs.getBoolean("vibrateOnDetect", true)
