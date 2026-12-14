@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.CodeKind
@@ -94,6 +96,12 @@ fun ResultContent(
     // sheet was opened, so "already saved" can be said out loud instead
     // of the save silently doing nothing.
     alreadySaved: Boolean = false,
+    // v0.5.4 (GAP_GAMMA): the scan result sheet shows the read code
+    // itself as a QR under the actions, so it can be shown to someone
+    // on the spot. The library detail passes false — it already
+    // renders its own QrPreview above this content, and two copies of
+    // the same QR would be a re-display.
+    showQrPreview: Boolean = false,
     // v0.4.4 (MINIMAL J-1, decided by the user 2026-11-24): in the scan
     // result sheet the raw block starts folded for every kind, replacing
     // the v0.4.3 "hide only when identical to the headline" rule. The
@@ -139,6 +147,17 @@ fun ResultContent(
     val eventLocation = remember(rawValue, kind) {
         if (kind == CodeKind.EVENT) CodeClassifier.eventField(rawValue, "LOCATION") else null
     }
+    // v0.5.4 (GAP_GAMMA): a contact's postal address — shown as a
+    // field row and offered as a "open in maps" auxiliary action,
+    // both only when the code actually carries one.
+    val contactAddress = remember(rawValue, kind) {
+        if (kind == CodeKind.CONTACT) CodeClassifier.contactAddress(rawValue) else null
+    }
+    // v0.5.4 (GAP_GAMMA): whether the payload fits in a QR at all —
+    // a very long payload (a dense PDF417, say) cannot be re-shown as
+    // one, and the preview must quietly stay away instead of showing
+    // a failure message for a feature nobody asked for here.
+    val qrEncodable = remember(rawValue) { QrFactory.canEncode(rawValue) }
 
     // UX-13-10: long payloads (vCard, PDF417) must not push the recommended
     // action out of reach, so the sheet content scrolls.
@@ -169,11 +188,35 @@ fun ResultContent(
             // v0.4.3 (MINIMAL N-4): no "開く前に確認" label above it — the
             // sheet itself is the confirmation step; the label only
             // restated the headline's job.
-            Text(
-                urlInfo.host,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-            )
+            // v0.5.4 (GAP_GAMMA): the scheme is shown apart from the
+            // host — smaller, quieter — so "https or http" is part of
+            // what the confirmation shows, while the host stays the
+            // headline. A bare host has no scheme to show (parseUrl
+            // leaves it null rather than inventing one).
+            if (urlInfo.scheme != null) {
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        withStyle(
+                            androidx.compose.ui.text.SpanStyle(
+                                fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        ) {
+                            append(urlInfo.scheme)
+                            append("://")
+                        }
+                        append(urlInfo.host)
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            } else {
+                Text(
+                    urlInfo.host,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             Spacer(Modifier.height(6.dp))
             if (urlInfo.isShortener) {
                 WarningBanner("短縮URLです。転送先は開くまで分かりません。")
@@ -181,6 +224,20 @@ fun ResultContent(
             }
             if (urlInfo.punycodeHost != null) {
                 WarningBanner("日本語などを含むドメインです。実際の表記: ${urlInfo.punycodeHost}")
+                Spacer(Modifier.height(8.dp))
+            }
+            if (urlInfo.scheme == "http") {
+                // v0.5.4 (GAP_GAMMA): an unencrypted connection is a
+                // fact the code itself states — no online check is
+                // needed, or allowed (FR-SAFE-02's offline rule).
+                WarningBanner("暗号化されていない接続です（http）。")
+                Spacer(Modifier.height(8.dp))
+            }
+            if (urlInfo.hasUserInfo) {
+                // v0.5.4 (GAP_GAMMA): in "https://銀行名@evil.example/"
+                // the visible head is not the destination; the host
+                // headline above is what follows the "@".
+                WarningBanner("URLに「@」が含まれています。接続先は「@」の後ろの部分です。")
                 Spacer(Modifier.height(8.dp))
             }
         } else {
@@ -235,7 +292,9 @@ fun ResultContent(
             val cEmail = CodeClassifier.contactField(rawValue, "EMAIL")
             val cOrg = CodeClassifier.contactField(rawValue, "ORG")
             val cUrl = CodeClassifier.contactField(rawValue, "URL")
-            if (cName != null || cTel != null || cEmail != null || cOrg != null || cUrl != null) {
+            if (cName != null || cTel != null || cEmail != null || cOrg != null || cUrl != null ||
+                contactAddress != null
+            ) {
                 Spacer(Modifier.height(6.dp))
                 // v0.5.2 (MINIMAL round 4, R4-3): the field names are
                 // the kind icons the app already uses (Call / Email /
@@ -247,6 +306,11 @@ fun ResultContent(
                 if (cEmail != null) ContactFieldRow(Icons.Filled.Email, "メール", cEmail)
                 if (cOrg != null) ContactFieldRow(Icons.Filled.Business, "所属", cOrg)
                 if (cUrl != null) ContactFieldRow(Icons.Filled.Link, "URL", cUrl)
+                // v0.5.4 (GAP_GAMMA): the address joins the checked
+                // fields, with the Place glyph GEO already uses.
+                if (contactAddress != null) {
+                    ContactFieldRow(Icons.Filled.Place, "住所", contactAddress)
+                }
             }
         }
 
@@ -433,6 +497,23 @@ fun ResultContent(
                     onClick = { copyToClipboard(context, wifi.password, "Wi-Fiパスワード") },
                 )
             }
+            if (kind == CodeKind.CONTACT && contactAddress != null) {
+                // v0.5.4 (GAP_GAMMA): the address alone, in a maps
+                // app — the same external hand-off as GEO's primary
+                // action (an ACTION_VIEW geo: intent), offered only
+                // when the code carries an address.
+                SecondaryActionButton(
+                    "住所を地図で開く",
+                    onClick = {
+                        runIntent(context) {
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("geo:0,0?q=" + Uri.encode(contactAddress)),
+                            )
+                        }
+                    },
+                )
+            }
             // R2-3: the raw payload is masked by default (Wi-Fi password);
             // revealing it is an explicit act, and hiding it again is too.
             // v0.4.4 (J-1): in the result sheet this button exists for
@@ -461,6 +542,20 @@ fun ResultContent(
             if (onMakeQrFromText != null) {
                 SecondaryActionButton("QRにする", onClick = { onMakeQrFromText(rawValue) })
             }
+        }
+
+        if (showQrPreview && qrEncodable) {
+            // v0.5.4 (GAP_GAMMA): the code itself, re-rendered as a
+            // QR from the raw value (the same QrPreview part the
+            // library detail uses), so a read barcode can be shown
+            // onward as a QR. It sits under the actions on purpose:
+            // the recommended action stays the sheet's main act and
+            // the QR is a supporting player (120dp, no heading — the
+            // QR itself is the content, MINIMAL R4-5's rule). The
+            // full raw value is encoded, Wi-Fi password included,
+            // exactly as the library detail's preview does.
+            Spacer(Modifier.height(16.dp))
+            QrPreview(payload = rawValue, modifier = Modifier.fillMaxWidth(), sizeDp = 120)
         }
     }
 }

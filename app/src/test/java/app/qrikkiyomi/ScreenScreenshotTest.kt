@@ -94,6 +94,7 @@ class ScreenScreenshotTest {
             onSharedImageConsumed = {},
             autoSaveHistory = true,
             autoSaveOnDetect = true,
+            autoCopyOnDetect = false,
             vibrateOnDetect = true,
             multiHintDone = false,
             onMultiHintDone = {},
@@ -324,6 +325,8 @@ class ScreenScreenshotTest {
                 onToggleAutoSaveOnDetect = {},
                 autoSaveHistory = true,
                 onToggleAutoSave = {},
+                autoCopyOnDetect = false,
+                onToggleAutoCopyOnDetect = {},
                 vibrateOnDetect = true,
                 onToggleVibrate = {},
                 warnOnLedgerDuplicate = true,
@@ -342,6 +345,8 @@ class ScreenScreenshotTest {
      * Result sheet content for a shortened URL: host first, warning
      * shown. v0.4.4 (J-1): rendered as the scan sheet renders it —
      * raw block folded, only the "生データを表示" button is present.
+     * v0.5.4 (GAP_GAMMA): the scheme is split out before the host and
+     * the read code itself is shown as a QR under the actions.
      */
     @Test
     fun resultSheet_shortUrl() {
@@ -351,6 +356,27 @@ class ScreenScreenshotTest {
                 formatName = "QR_CODE",
                 onMakeQrFromText = {},
                 collapseRawByDefault = true,
+                showQrPreview = true,
+            )
+        }
+    }
+
+    /**
+     * v0.5.4 (GAP_GAMMA): a contact carrying an address — the address
+     * field row (Place glyph) and the "住所を地図で開く" auxiliary
+     * action join the sheet; without an ADR neither appears.
+     */
+    @Test
+    fun resultSheet_contactWithAddress() {
+        shot("result_contact.png") {
+            ResultContent(
+                rawValue = "BEGIN:VCARD\nVERSION:3.0\nFN:山田太郎\n" +
+                    "TEL:09012345678\nEMAIL:taro@example.com\n" +
+                    "ADR;TYPE=HOME:;;千代田1-1;千代田区;東京都;100-0001;日本\nEND:VCARD",
+                formatName = "QR_CODE",
+                onMakeQrFromText = {},
+                collapseRawByDefault = true,
+                showQrPreview = true,
             )
         }
     }
