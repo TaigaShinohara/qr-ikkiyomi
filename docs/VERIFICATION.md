@@ -126,6 +126,28 @@ golden は `app/src/test/screenshots/`。
 
 ## 直近の実行結果
 
+2026-12-14 v0.5.4（GAP_GAMMA：方針に合う不足分4件を実装。詳細は
+`docs/GAP_GAMMA_v1.md`）：
+
+- `./run-tests.sh`（verify）：**全105件合格**（従来92件＋新規13件：
+  AutoCopyTest 5件、CodeClassifierTest 追加7件＝URL のスキーム／
+  ユーザー情報判定と連絡先住所の抽出、スクショ新規1件）。golden
+  は変更3枚を再記録し全枚を目視確認した：
+  `settings.png`（「読んだら自動でコピー」トグル、既定オフ＋差分
+  説明2事実）、`result_short_url.png`（スキーム分離表示＋末尾の
+  QR プレビュー）、新規 `result_contact.png`（住所行＋「住所を
+  地図で開く」＋QR プレビュー）。他の8枚はピクセル差分 0。
+- リリースビルド成功（`-x lintVitalAnalyzeRelease`、既知の環境
+  要因）。apksigner 検証済み（証明書 SHA-256 76a232cb…、従来と
+  同一鍵で上書き可）。aapt で versionCode 17／versionName 0.5.4／
+  INTERNET 権限なしを確認。APK は `QRいっき読み_17.apk`
+  （35,014,048 bytes）。
+- 環境メモ：初回の record 実行が /tmp（512MB tmpfs）満杯による
+  Kotlin キャッシュ書き込み失敗と、他プロジェクトのビルド並行時の
+  メモリ不足による OOM kill で2度中断した。TMPDIR をプロジェクト
+  内のディスク側（`.local/tmp`）へ向けることと、並行ビルドの終了を
+  待つことで解消。以後の実行は TMPDIR 指定を前提とする。
+
 2026-12-14 v0.5.3（最新化：版上げのみ、コード変更なし）：
 
 - リモート確認：fetch 時点で HEAD = origin/main = 32f9367、未コミット
