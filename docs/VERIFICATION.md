@@ -126,6 +126,17 @@ golden は `app/src/test/screenshots/`。
 
 ## 直近の実行結果
 
+2026-12-14 v0.5.3（最新化：版上げのみ、コード変更なし）：
+
+- リモート確認：fetch 時点で HEAD = origin/main = 32f9367、未コミット
+  変更なし。取り込む新規コミットは無かった。
+- `./run-tests.sh`（verify）：**全92件合格**。golden 全10枚すべて
+  ピクセル差分 0（changed:false）で照合一致、再記録なし。
+- リリースビルド成功（`-x lintVitalAnalyzeRelease`、既知の環境要因）。
+  apksigner 検証済み（証明書 SHA-256 76a232cb…、従来と同一鍵で
+  上書き可）。aapt で versionCode 16／versionName 0.5.3／INTERNET
+  権限なしを確認。APK は `QRいっき読み_16.apk`（35,014,048 bytes）。
+
 2026-11-27 v0.5.0（Phase 2：連続スキャン台帳モード＋CSV）：
 
 - `./run-tests.sh record` → `./run-tests.sh`（verify）：**全91件合格**
