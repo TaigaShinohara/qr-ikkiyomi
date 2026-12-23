@@ -23,6 +23,7 @@ import org.junit.Test
 import java.util.Collections
 import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** v0.6.0: each test is a defect found in the strict review of v0.5.4. */
 class RegressionLogicTest {
@@ -203,8 +204,11 @@ class RegressionLogicTest {
     fun theNewestSnapshotIsAlwaysTheLastOneWritten() {
         val writer = LatestWriter("test")
         val written = Collections.synchronizedList(mutableListOf<Int>())
+        val started = CountDownLatch(1)
         val gate = CountDownLatch(1)
-        writer.submit { gate.await(); written += 0 }
+        writer.submit { started.countDown(); gate.await(); written += 0 }
+        // Until it runs, the first write is itself a stale snapshot to skip.
+        assertTrue(started.await(10, TimeUnit.SECONDS))
         (1..100).forEach { n -> writer.submit { written += n } }
         gate.countDown()
         assertTrue(writer.flush())
