@@ -63,6 +63,19 @@ data class LedgerSession(
             .filterValues { it > 1 }.keys
 
     /**
+     * v0.6.0: how many different contents were read. The row count
+     * answers "how many reads"; an inventory also needs "how many
+     * kinds", and a reception desk "how many tickets".
+     */
+    fun distinctCount(): Int = entries.distinctBy { it.rawValue }.size
+
+    /** "12件" or, when something was read twice, "12件（8種類）". */
+    fun countLabel(): String {
+        val kinds = distinctCount()
+        return if (kinds == entries.size) "${entries.size}件" else "${entries.size}件（${kinds}種類）"
+    }
+
+    /**
      * True when an earlier row (in scan order) already holds the same
      * content — i.e. this row is a 2nd-or-later occurrence. This is
      * the per-row 重複 marker used by the list and the CSV.
@@ -162,13 +175,39 @@ fun ledgerSessionFromJson(o: JSONObject): LedgerSession {
  * duplicate visibility is the ledger's whole point. UTF-8 with BOM
  * so Excel does not mangle the Japanese (FR-EXPORT-02).
  *
- * 内容 is the raw payload — the CSV is the work record (a Wi-Fi
+ * 内容 is the raw payload (see [LedgerCsv.spreadsheetSafe] for the
+ * values a spreadsheet would otherwise change) — the CSV is the work record (a Wi-Fi
  * password scanned for a venue setup is the data the operator needs),
  * and the file only leaves the device when the user shares it.
  */
 object LedgerCsv {
 
     const val HEADER = "日時,形式,種別,内容,重複"
+
+    /** Excel refuses string literals longer than this inside a formula. */
+    private const val MAX_LITERAL = 255
+
+    /** Characters a spreadsheet reads as numbers, dates or times. */
+    private const val NUMERIC_CHARS = "0123456789.,+-/:eE% "
+
+    /**
+     * v0.6.0: keeps a scanned value what it was when a spreadsheet opens
+     * the file. Left alone, "=…" / "+…" / "-…" / "@…" runs as a formula
+     * (the content of a code is not trusted), "0012345" loses its zeros,
+     * a 13-digit EAN becomes 4.90E+12 and "1-2" becomes a date. Such
+     * values are written as a text literal (="0012345"), which shows the
+     * exact original. Plain small numbers and ordinary text stay as is.
+     */
+    internal fun spreadsheetSafe(value: String): String {
+        if (value.isEmpty()) return value
+        val formula = value[0] in "=+-@\t\r"
+        val reinterpreted = value.any { it.isDigit() } &&
+            value.all { it in NUMERIC_CHARS } &&
+            !value.matches(Regex("0|[1-9][0-9]{0,10}"))
+        if (!formula && !reinterpreted) return value
+        val literalOk = value.length <= MAX_LITERAL && value.none { it == '\n' || it == '\r' }
+        return if (literalOk) "=\"" + value.replace("\"", "\"\"") + "\"" else "'$value"
+    }
 
     private fun escape(field: String): String =
         if (field.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
@@ -188,7 +227,7 @@ object LedgerCsv {
             sb.append(escape(fmt.format(Date(e.scannedAt)))).append(',')
                 .append(escape(e.formatName)).append(',')
                 .append(escape(e.kind.label)).append(',')
-                .append(escape(e.rawValue)).append(',')
+                .append(escape(spreadsheetSafe(e.rawValue))).append(',')
                 .append(if (repeat) "重複" else "")
                 .append("\r\n")
         }

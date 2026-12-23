@@ -72,6 +72,20 @@ object LensPlan {
                 .thenBy { it.equivFocalMm }
         )
 
+    /**
+     * v0.6.0: drops the lenses that can never be bound. Many phones hide
+     * the physical cameras behind the logical one: they are listed as its
+     * parts but cannot be opened by id. Planning with them meant a failed
+     * bind and a visible camera restart on every preset tap. The base
+     * lens stays either way, because it is reached through the logical
+     * camera. With nothing left to switch to, [isUsable] is false and the
+     * logical camera's own zoom does the job.
+     */
+    fun bindable(lenses: List<PhysicalLens>, openableIds: Set<String>): List<PhysicalLens> {
+        val b = base(lenses) ?: return emptyList()
+        return lenses.filter { it.cameraId == b.cameraId || it.cameraId in openableIds }
+    }
+
     /** A lens's native ratio against the base lens (base = 1×). */
     fun ratio(lens: PhysicalLens, base: PhysicalLens): Float =
         if (base.equivFocalMm > 0f) lens.equivFocalMm / base.equivFocalMm else 1f

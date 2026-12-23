@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PackageInfoCompat
 
 @Composable
 fun SettingsScreen(
@@ -44,16 +45,17 @@ fun SettingsScreen(
     onImportBackup: () -> Unit,
     onDeleteAllHistory: () -> Unit,
     entryCount: Int,
+    scannedCount: Int,
+    ledgerCount: Int,
 ) {
+    var licencesOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val versionLabel = remember {
-        try {
+        runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            "${info.versionName} (${info.longVersionCode})"
-        } catch (e: Exception) {
-            "0.4.3 (8)"
-        }
+            "${info.versionName} (${PackageInfoCompat.getLongVersionCode(info)})"
+        }.getOrDefault("不明")
     }
 
     Column(
@@ -142,7 +144,7 @@ fun SettingsScreen(
             // v0.4.3 (MINIMAL N-14): the privacy sentence lived here AND
             // in "このアプリについて" below; the about section is the
             // canonical home, so this line keeps only the count.
-            "保存件数: $entryCount 件",
+            "宝箱 $entryCount 件 ・ 台帳 $ledgerCount 件",
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(12.dp))
@@ -151,7 +153,7 @@ fun SettingsScreen(
         Text(
             // R2-11: favourites are exempt — the text says so, and the
             // pruning code (pruneAgedScans) does so.
-            "読取履歴だけが対象で、作成したQRとお気に入りは消えません。",
+            "読取履歴だけが対象です。作成したQR、お気に入り、台帳は消えません。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -174,7 +176,7 @@ fun SettingsScreen(
             // v0.4.3 (MINIMAL N-15): the buttons below already say what
             // they do (書き出す／読み込む); the description keeps only
             // the warning that is not on any button.
-            "読み込むと、今の宝箱はバックアップの内容に置き換わります。",
+            "宝箱と台帳が入ります。読み込むと、今の内容は置き換わります。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -198,6 +200,7 @@ fun SettingsScreen(
                 onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth(),
                 danger = true,
+                enabled = scannedCount > 0,
             )
         }
 
@@ -211,14 +214,25 @@ fun SettingsScreen(
                 "アンインストールすると、保存したデータはすべて消えます。",
             style = MaterialTheme.typography.bodyMedium,
         )
+        Spacer(Modifier.height(12.dp))
+        SecondaryActionButton(
+            "使用しているソフトウェア",
+            onClick = { licencesOpen = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(32.dp))
     }
+
+    if (licencesOpen) LicencesDialog(onClose = { licencesOpen = false })
 
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("履歴をすべて削除しますか") },
-            text = { Text("読み取り履歴をすべて削除します。作成したQRは残ります。元に戻せません。") },
+            text = { Text(
+                    "読み取り履歴 $scannedCount 件を、お気に入りも含めて削除します。" +
+                        "作成したQRと台帳は残ります。元に戻せません。"
+                ) },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteAllHistory()
@@ -230,4 +244,35 @@ fun SettingsScreen(
             },
         )
     }
+}
+
+/** The parts this app is built from, with the licence they come under. */
+@Composable
+private fun LicencesDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val apache = remember {
+        runCatching {
+            context.assets.open("licenses/apache-2.0.txt").bufferedReader().use { it.readText() }
+        }.getOrDefault("https://www.apache.org/licenses/LICENSE-2.0")
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("使用しているソフトウェア") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Google ML Kit（コードの読み取り）\n" +
+                        "ML Kit Terms of Service\nhttps://developers.google.com/ml-kit/terms\n\n" +
+                        "以下は Apache License 2.0：\n" +
+                        "ZXing（QRの生成）\n" +
+                        "AndroidX、Jetpack Compose、CameraX、Material Icons\n" +
+                        "Kotlin、kotlinx.coroutines",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(apache, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("閉じる") } },
+    )
 }

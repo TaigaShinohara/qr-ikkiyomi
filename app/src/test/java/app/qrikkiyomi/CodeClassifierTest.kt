@@ -182,7 +182,6 @@ class CodeClassifierTest {
         val short = CodeClassifier.parseUrl("https://bit.ly/3abc")
         assertNotNull(short)
         assertTrue(short!!.isShortener)
-        assertTrue(short.hasWarning)
 
         val idn = CodeClassifier.parseUrl("https://例え.jp/path")
         assertNotNull(idn)

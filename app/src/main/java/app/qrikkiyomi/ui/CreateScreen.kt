@@ -121,7 +121,8 @@ class CreateState {
     val fields: SnapshotStateMap<String, String> = mutableStateMapOf()
     var ecLabel by mutableStateOf("M")
     var pngSize by mutableStateOf(1024)
-    var margin by mutableStateOf(2)
+    /** v0.6.0: 4, the quiet zone the QR standard asks for (was 2). */
+    var margin by mutableStateOf(4)
     var showDetails by mutableStateOf(false)
     var editingId by mutableStateOf<String?>(null)
     /** P2-4: form key as of the last successful save; equality = saved. */
@@ -237,10 +238,12 @@ private fun validateFields(type: CreateType, f: Map<String, String>): Map<String
 @Composable
 fun CreateScreen(
     state: CreateState,
-    onSaved: (Entry) -> Unit,
+    /** Returns whether the entry reached the disk. */
+    onSaved: (Entry) -> Boolean,
     onGoLibrary: () -> Unit,
 ) {
     val context = LocalContext.current
+    val savePng = rememberPngSaver()
     val type = state.type
     val fields = state.fields
     val ecLabel = state.ecLabel
@@ -423,7 +426,7 @@ fun CreateScreen(
 
             Spacer(Modifier.height(16.dp))
             // D-2 / UX-7 + UX-13-1: specialist settings live behind one
-            // "詳細設定" fold; the defaults (M / 1024 / 2) are only noted.
+            // "詳細設定" fold; the defaults (M / 1024 / 4) are only noted.
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { state.showDetails = !state.showDetails }
                     .padding(vertical = 6.dp),
@@ -529,10 +532,13 @@ fun CreateScreen(
                         pngSize = pngSize,
                         qrMargin = margin,
                     )
-                    onSaved(entry)
+                    val saved = onSaved(entry)
                     state.editingId = entry.id
                     state.lastSavedKey = currentKey
-                    Toast.makeText(context, "宝箱に保存しました", Toast.LENGTH_SHORT).show()
+                    // A failed save is announced by the banner on top.
+                    if (saved) {
+                        Toast.makeText(context, "宝箱に保存しました", Toast.LENGTH_SHORT).show()
+                    }
                 }
                 if (isSavedState) {
                     // P2-4: a clear "done" state with the two natural
@@ -564,7 +570,7 @@ fun CreateScreen(
                     // buttons silently doing nothing.
                     SecondaryActionButton(
                         "PNGを保存",
-                        onClick = { saveQrPngAsync(context, payload, pngSize, ec, margin) },
+                        onClick = { savePng(payload, pngSize, ec, margin) },
                         modifier = Modifier.weight(1f),
                     )
                     SecondaryActionButton(

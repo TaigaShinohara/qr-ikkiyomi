@@ -1,0 +1,115 @@
+#!/bin/bash
+# QRいっき読み — 起動中のエミュレータで、release APK を実際に動かす確認。
+#
+#   ./smoke-test.sh <APK> [画像の保存先]
+#
+# JVM 上のテストでは見えないもの（縮小後のコードの欠け、ML Kit の読み取り、
+# カメラの接続、実画面の余白）を見る。署名なしの APK には、この場限りの
+# 鍵で署名する。端末に入っている同じアプリは消えるので、エミュレータ専用。
+set -euo pipefail
+cd "$(dirname "$0")"
+APK="$1"
+OUT="${2:-app/build/smoke}"
+PKG=app.qrikkiyomi
+SDK="${ANDROID_HOME:?ANDROID_HOME を設定してください}"
+TOOLS="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
+mkdir -p "$OUT"
+
+if [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 ] &&
+   [ "$(adb shell getprop ro.boot.qemu | tr -d '\r')" != 1 ]; then
+  echo "エミュレータではないため中止します" >&2
+  exit 1
+fi
+
+KEY="$OUT/smoke.keystore"
+[ -f "$KEY" ] || keytool -genkeypair -keystore "$KEY" -storepass smoketest -keypass smoketest \
+  -alias smoke -keyalg RSA -keysize 2048 -validity 30 -dname "CN=smoke" >/dev/null 2>&1
+"$TOOLS/zipalign" -f -P 16 4 "$APK" "$OUT/smoke.apk"
+"$TOOLS/apksigner" sign --ks "$KEY" --ks-pass pass:smoketest "$OUT/smoke.apk"
+
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+screen() {
+  adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /data/local/tmp/ui.xml 2>/dev/null || true
+}
+# 文字が画面に出るまで待つ。出なければ画面とログを残して失敗する。
+expect() {
+  for _ in $(seq 1 20); do
+    if screen | grep -qF "$1"; then echo "確認：$1"; return; fi
+    sleep 1
+  done
+  shot failed
+  screen > "$OUT/failed.xml"
+  adb logcat -d > "$OUT/logcat.txt"
+  echo "画面に「$1」が出ません" >&2
+  exit 1
+}
+tap() {
+  expect "$1"
+  local b
+  b=$(screen | tr '>' '\n' | grep -F "\"$1\"" | head -1 |
+    sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
+  # shellcheck disable=SC2086
+  set -- $b
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+  sleep 1
+}
+
+adb uninstall "$PKG" >/dev/null 2>&1 || true
+adb install "$OUT/smoke.apk"
+adb shell pm grant "$PKG" android.permission.CAMERA
+adb logcat -c || true
+
+echo "== カメラ"
+adb shell am start -W -n "$PKG/.MainActivity"
+expect "連続スキャンを開始"
+sleep 5
+shot 01_camera
+
+echo "== 台帳と戻る操作"
+tap "連続スキャンを開始"
+expect "一時停止"
+shot 02_ledger
+adb shell input keyevent 4
+expect "連続スキャンを終了しますか"
+tap "終了"
+expect "CSVで書き出す"
+shot 03_ledger_detail
+adb shell input keyevent 4
+adb shell input keyevent 4
+expect "連続スキャンを開始"
+
+echo "== 共有された画像を読む"
+# 見本画像の中の QR（https://bit.ly/3AbCdEf）を、縮小後の ML Kit で読む。
+adb push app/src/test/screenshots/result_short_url.png /data/local/tmp/qr.png >/dev/null
+adb shell chmod 644 /data/local/tmp/qr.png
+adb shell am start -W -n "$PKG/.MainActivity" -a android.intent.action.SEND -t image/png \
+  --eu android.intent.extra.STREAM file:///data/local/tmp/qr.png
+expect "bit.ly"
+shot 04_shared_image
+
+echo "== 設定"
+tap "設定"
+expect "台帳 1 件"
+shot 05_settings
+
+echo "== 作る画面の下書きは、配色が変わっても残る"
+adb shell am start -W -n "$PKG/.MainActivity" -a android.intent.action.SEND -t text/plain \
+  --es android.intent.extra.TEXT smoke-draft
+expect "smoke-draft"
+shot 06_create
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 29 ]; then
+  adb shell cmd uimode night yes
+  sleep 3
+  expect "smoke-draft"
+  shot 07_create_dark
+  adb shell cmd uimode night no
+fi
+
+adb logcat -d > "$OUT/logcat.txt"
+if grep -A3 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -q "$PKG"; then
+  grep -A25 "FATAL EXCEPTION" "$OUT/logcat.txt" >&2
+  exit 1
+fi
+adb shell pidof "$PKG" >/dev/null
+echo "すべて確認できました：$OUT"

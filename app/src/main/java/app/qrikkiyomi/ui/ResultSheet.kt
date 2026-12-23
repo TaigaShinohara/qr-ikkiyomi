@@ -9,6 +9,7 @@ import android.net.Uri
 import android.net.wifi.WifiNetworkSuggestion
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PersistableBundle
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.widget.Toast
@@ -46,10 +47,28 @@ import androidx.compose.ui.unit.dp
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.CodeKind
 import app.qrikkiyomi.core.QrFactory
+import app.qrikkiyomi.core.WifiSecurity
 
-fun copyToClipboard(context: Context, text: String, label: String = "QR") {
+/**
+ * v0.6.0: a value the app masks on screen (a Wi-Fi password, alone or
+ * inside its code) is marked sensitive, so that the system's clipboard
+ * preview and keyboard history do not show it either.
+ */
+fun copyToClipboard(
+    context: Context,
+    text: String,
+    label: String = "QR",
+    sensitive: Boolean = CodeClassifier.maskedForDisplay(text) != text,
+) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    if (sensitive) {
+        // The constant itself is API 33; older versions ignore the key.
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+    }
+    cm.setPrimaryClip(clip)
     Toast.makeText(context, "コピーしました", Toast.LENGTH_SHORT).show()
 }
 
@@ -71,7 +90,7 @@ fun shareText(context: Context, text: String) {
  * plainer word for them, and they are rare enough to be the
  * footnote this line is.
  */
-private fun friendlyFormatName(formatName: String): String = when {
+internal fun friendlyFormatName(formatName: String): String = when {
     formatName == "QR_CODE" -> "QRコード"
     formatName.startsWith("EAN") || formatName.startsWith("UPC") ||
         formatName.startsWith("CODE") || formatName == "ITF" ||
@@ -130,19 +149,13 @@ fun ResultContent(
     // them readably and refuse to invent a start time when there is none.
     val eventStart = remember(rawValue, kind) {
         if (kind == CodeKind.EVENT) {
-            CodeClassifier.eventField(rawValue, "DTSTART")
-                ?.let { QrFactory.parseIcalDateTime(it) }
+            CodeClassifier.eventTime(rawValue, "DTSTART")
         } else {
             null
         }
     }
     val eventEnd = remember(rawValue, kind) {
-        if (kind == CodeKind.EVENT) {
-            CodeClassifier.eventField(rawValue, "DTEND")
-                ?.let { QrFactory.parseIcalDateTime(it) }
-        } else {
-            null
-        }
+        if (kind == CodeKind.EVENT) CodeClassifier.eventTime(rawValue, "DTEND") else null
     }
     val eventLocation = remember(rawValue, kind) {
         if (kind == CodeKind.EVENT) CodeClassifier.eventField(rawValue, "LOCATION") else null
@@ -218,6 +231,10 @@ fun ResultContent(
                 )
             }
             Spacer(Modifier.height(6.dp))
+            if (urlInfo.isMalformedHost) {
+                WarningBanner("ドメインの表記が正しくありません。表示と違うサイトが開く可能性があります。", strong = true)
+                Spacer(Modifier.height(8.dp))
+            }
             if (urlInfo.isShortener) {
                 WarningBanner("短縮URLです。転送先は開くまで分かりません。")
                 Spacer(Modifier.height(8.dp))
@@ -258,12 +275,12 @@ fun ResultContent(
             // the system's own Wi-Fi settings use — and an open network
             // says what it means for the user (no password needed), not
             // just the spec token "nopass".
-            val securityLabel = when {
-                wifi.encryption.isEmpty() ||
-                    wifi.encryption.equals("nopass", ignoreCase = true) ->
+            val securityLabel =
+                if (CodeClassifier.wifiSecurity(wifi.encryption) == WifiSecurity.OPEN) {
                     "なし（パスワード不要）"
-                else -> wifi.encryption
-            }
+                } else {
+                    wifi.encryption
+                }
             Text("セキュリティ: $securityLabel")
             // R2-12: the connect action is a suggestion to the OS, not a
             // connection this app makes itself; say so before the tap.
@@ -381,11 +398,16 @@ fun ResultContent(
         when (kind) {
             CodeKind.URL -> PrimaryActionButton("ブラウザで開く") {
                 runIntent(context) {
-                    Intent(Intent.ACTION_VIEW, Uri.parse(urlInfo?.url ?: rawValue))
+                    Intent(Intent.ACTION_VIEW, Uri.parse(urlInfo?.url ?: rawValue).normalizeScheme())
                 }
             }
-            CodeKind.WIFI -> PrimaryActionButton("接続リクエストを送る") {
-                if (wifi != null) connectWifi(context, wifi.ssid, wifi.password, wifi.encryption, wifi.hidden)
+            CodeKind.WIFI -> PrimaryActionButton("接続リクエストを送る", enabled = wifi != null) {
+                if (wifi != null) {
+                    connectWifi(
+                        context, wifi.ssid, wifi.password,
+                        CodeClassifier.wifiSecurity(wifi.encryption), wifi.hidden,
+                    )
+                }
             }
             CodeKind.CONTACT -> PrimaryActionButton("連絡先に追加") {
                 runIntent(context) {
@@ -401,6 +423,7 @@ fun ResultContent(
                         CodeClassifier.contactField(rawValue, "ORG")?.let {
                             putExtra(ContactsContract.Intents.Insert.COMPANY, it)
                         }
+                        contactAddress?.let { putExtra(ContactsContract.Intents.Insert.POSTAL, it) }
                     }
                 }
             }
@@ -432,7 +455,7 @@ fun ResultContent(
                 }
             }
             CodeKind.GEO -> PrimaryActionButton("地図で開く") {
-                runIntent(context) { Intent(Intent.ACTION_VIEW, Uri.parse(rawValue.trim())) }
+                runIntent(context) { Intent(Intent.ACTION_VIEW, Uri.parse(rawValue.trim()).normalizeScheme()) }
             }
             CodeKind.EMAIL -> PrimaryActionButton("メールを作成") {
                 runIntent(context) {
@@ -440,7 +463,7 @@ fun ResultContent(
                     if (rawValue.trim().startsWith("mailto:", ignoreCase = true)) {
                         // B-07: pass the original URI so the subject/body
                         // parameters the code carries are not thrown away.
-                        Intent(Intent.ACTION_SENDTO, Uri.parse(rawValue.trim()))
+                        Intent(Intent.ACTION_SENDTO, Uri.parse(rawValue.trim()).normalizeScheme())
                     } else {
                         // MATMSG: rebuild from its fields, subject/body too.
                         Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$addr")).apply {
@@ -456,15 +479,19 @@ fun ResultContent(
             }
             CodeKind.SMS -> PrimaryActionButton("メッセージを作成") {
                 runIntent(context) {
-                    val number = rawValue.substringAfter(':').substringBefore(':').substringBefore('?')
-                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).apply {
+                    val number = Uri.decode(CodeClassifier.phoneNumber(rawValue))
+                    Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).apply {
                         // B-06: carry the message body the code was made with.
                         CodeClassifier.smsBody(rawValue)?.let { putExtra("sms_body", it) }
                     }
                 }
             }
             CodeKind.PHONE -> PrimaryActionButton("発信画面を開く") {
-                runIntent(context) { Intent(Intent.ACTION_DIAL, Uri.parse(rawValue.trim())) }
+                runIntent(context) {
+                    // fromParts keeps a "#" in the number ("*#06#").
+                    val number = Uri.decode(CodeClassifier.phoneNumber(rawValue))
+                    Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+                }
             }
             CodeKind.TEXT -> PrimaryActionButton("内容をコピー") {
                 copyToClipboard(context, rawValue)
@@ -494,7 +521,7 @@ fun ResultContent(
             if (kind == CodeKind.WIFI && wifi != null && wifi.password.isNotEmpty()) {
                 SecondaryActionButton(
                     "パスワードをコピー",
-                    onClick = { copyToClipboard(context, wifi.password, "Wi-Fiパスワード") },
+                    onClick = { copyToClipboard(context, wifi.password, "Wi-Fiパスワード", sensitive = true) },
                 )
             }
             if (kind == CodeKind.CONTACT && contactAddress != null) {
@@ -556,6 +583,7 @@ fun ResultContent(
             // exactly as the library detail's preview does.
             Spacer(Modifier.height(16.dp))
             QrPreview(payload = rawValue, modifier = Modifier.fillMaxWidth(), sizeDp = 120)
+            ReencodedNote(formatName)
         }
     }
 }
@@ -591,21 +619,39 @@ private fun runIntent(context: Context, build: () -> Intent) {
     }
 }
 
-private fun connectWifi(context: Context, ssid: String, password: String, encryption: String, hidden: Boolean) {
+private fun connectWifi(
+    context: Context,
+    ssid: String,
+    password: String,
+    security: WifiSecurity,
+    hidden: Boolean,
+) {
+    fun say(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+    val byHand = "パスワードをコピーして設定から接続してください"
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        Toast.makeText(context, "この端末では自動接続に未対応です。パスワードをコピーして設定から接続してください", Toast.LENGTH_LONG).show()
+        say("この端末では自動接続に未対応です。$byHand")
         return
     }
+    val manager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     try {
         val builder = WifiNetworkSuggestion.Builder().setSsid(ssid).setIsHiddenSsid(hidden)
-        when {
-            encryption.equals("WPA", true) || encryption.equals("WPA2", true) ||
-                encryption.equals("WPA3", true) || encryption.contains("WPA", true) ->
-                builder.setWpa2Passphrase(password)
-            encryption.equals("WEP", true) ->
-                Toast.makeText(context, "WEPは自動接続に未対応です", Toast.LENGTH_LONG).show().also { return }
+        when (security) {
+            WifiSecurity.OPEN -> Unit
+            WifiSecurity.WPA2 -> builder.setWpa2Passphrase(password)
+            WifiSecurity.WPA3 -> {
+                if (!manager.isWpa3SaeSupported) {
+                    say("この端末はWPA3に対応していません")
+                    return
+                }
+                builder.setWpa3Passphrase(password)
+            }
+            // Never sent as something else: an open suggestion under this
+            // name would connect to whoever sets up a network like it.
+            WifiSecurity.UNSUPPORTED -> {
+                say("このセキュリティ方式は自動接続に未対応です。$byHand")
+                return
+            }
         }
-        val manager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val status = manager.addNetworkSuggestions(listOf(builder.build()))
         if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
             Toast.makeText(context, "接続リクエストを送りました。通知またはダイアログで承認すると接続されます", Toast.LENGTH_LONG).show()

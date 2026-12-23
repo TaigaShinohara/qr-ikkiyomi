@@ -257,7 +257,7 @@ class ScreenScreenshotTest {
             fields["url"] = "https://example.com/qr-ikkiyomi"
         }
         shot("create_url.png") {
-            CreateScreen(state = state, onSaved = {}, onGoLibrary = {})
+            CreateScreen(state = state, onSaved = { true }, onGoLibrary = {})
         }
     }
 
@@ -337,6 +337,8 @@ class ScreenScreenshotTest {
                 onImportBackup = {},
                 onDeleteAllHistory = {},
                 entryCount = 3,
+                scannedCount = 3,
+                ledgerCount = 1,
             )
         }
     }
@@ -379,5 +381,83 @@ class ScreenScreenshotTest {
                 showQrPreview = true,
             )
         }
+    }
+
+    // ---- v0.6.0 ----
+
+    /** A product barcode, re-drawn as a QR: the sheet says it is not the original. */
+    @Test
+    fun resultSheet_barcode() {
+        shot("result_barcode.png") {
+            ResultContent(
+                rawValue = "4901234567894",
+                formatName = "EAN_13",
+                onMakeQrFromText = {},
+                collapseRawByDefault = true,
+                showQrPreview = true,
+            )
+        }
+    }
+
+    /** A host that is not a well-formed name: the strong warning. */
+    @Test
+    fun resultSheet_malformedHost() {
+        shot("result_malformed_host.png") {
+            ResultContent(
+                rawValue = "https://exa_mple..com/login",
+                formatName = "QR_CODE",
+                onMakeQrFromText = {},
+                collapseRawByDefault = true,
+                showQrPreview = true,
+            )
+        }
+    }
+
+    // The light theme is what most phones show by day; until v0.6.0 no
+    // picture of it was checked at all.
+
+    @Test
+    @Config(qualifiers = LIGHT)
+    fun light_scan_ledgerActive() {
+        val session = ledgerFixture().copy(endedAt = null)
+        val state = ScanState().apply {
+            continuousMode = true
+            activeSessionId = session.id
+            lastLedgerDuplicate = true
+        }
+        shot(
+            "light_scan_ledger_active.png",
+            scanScreenContent(state, ledgers = listOf(session), activeSession = session),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = LIGHT)
+    fun light_createForm() {
+        val state = CreateState().apply {
+            type = CreateType.URL
+            fields["url"] = "https://example.com/qr-ikkiyomi"
+        }
+        shot("light_create_url.png") {
+            CreateScreen(state = state, onSaved = { true }, onGoLibrary = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = LIGHT)
+    fun light_resultSheet_shortUrl() {
+        shot("light_result_short_url.png") {
+            ResultContent(
+                rawValue = "https://bit.ly/3AbCdEf",
+                formatName = "QR_CODE",
+                onMakeQrFromText = {},
+                collapseRawByDefault = true,
+                showQrPreview = true,
+            )
+        }
+    }
+
+    private companion object {
+        const val LIGHT = "w411dp-h891dp-notnight"
     }
 }

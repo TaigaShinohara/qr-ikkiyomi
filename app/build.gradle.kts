@@ -15,8 +15,8 @@ android {
         applicationId = "app.qrikkiyomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.5.4"
+        versionCode = 18
+        versionName = "0.6.0"
     }
 
     // Signing (2026-11-15): the key lives in the project's persistent
@@ -24,8 +24,8 @@ android {
     // the build VM's home and is silently regenerated with a DIFFERENT
     // key when the VM is replaced, breaking update installs and wiping
     // app data on reinstall (the failure that hit another project).
-    // Falls back to the default debug config when .local/ is absent
-    // (e.g. a fresh checkout on a normal machine).
+    // When .local/ is absent (a fresh checkout, CI), debug builds use the
+    // machine's debug key and release builds stay unsigned.
     val localKeystore = rootProject.file(".local/qr-ikkiyomi.jks")
     val localKeystorePassword = rootProject.file(".local/keystore-password.txt")
         .takeIf { it.exists() }?.readText()?.trim()
@@ -46,9 +46,20 @@ android {
                 ?: signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
+            // v0.6.0: removes the unused code — most of all the thousands
+            // of unused icons. The author's build VM may be short of memory
+            // for it; build.sh turns it off there with -Pqr.minify=false.
+            val minify = providers.gradleProperty("qr.minify").orNull != "false"
+            isMinifyEnabled = minify
+            isShrinkResources = minify
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Without the persistent key the APK stays UNSIGNED. Signing it
+            // with this machine's debug key would look fine, and then fail
+            // to install over the user's app (and their data).
             signingConfig = signingConfigs.findByName("persistent")
-                ?: signingConfigs.getByName("debug")
+            if (signingConfig == null) {
+                logger.warn("release: .local/ に署名鍵がないため、署名なしのAPKになります")
+            }
         }
     }
     compileOptions {
@@ -80,7 +91,22 @@ android {
             // Robolectric screenshot / navigation tests need the merged
             // manifest and resources on the unit-test classpath.
             isIncludeAndroidResources = true
+            all { test ->
+                // -Droborazzi.test.verify=true / .record=true reach the
+                // test JVM only when passed on.
+                System.getProperties().forEach { (k, v) ->
+                    if (k.toString().startsWith("roborazzi.")) test.systemProperty(k.toString(), v)
+                }
+                test.systemProperty("user.timezone", "Asia/Tokyo")
+                test.maxHeapSize = "1536m"
+                test.maxParallelForks = 2
+            }
         }
+    }
+    lint {
+        // Version hints come from the network and change on their own; a
+        // fixed set is pinned on purpose (docs/VERIFICATION.md).
+        disable += listOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
     }
 }
 
@@ -120,6 +146,7 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.35.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("androidx.test:core-ktx:1.6.1")
     // Real org.json for the plain unit tests: the android.jar stub throws
     // "not mocked" for JSONObject, and this jar precedes it on the test
     // classpath (docs/VERIFICATION.md).
