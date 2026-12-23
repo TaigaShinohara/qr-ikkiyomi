@@ -44,6 +44,7 @@ fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onDeleteAllHistory: () -> Unit,
+    onShowGuide: () -> Unit,
     entryCount: Int,
     scannedCount: Int,
     ledgerCount: Int,
@@ -230,6 +231,12 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(12.dp))
+        SecondaryActionButton(
+            "使い方を見る",
+            onClick = onShowGuide,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
         SecondaryActionButton(
             "使用しているソフトウェア",
             onClick = { licencesOpen = true },

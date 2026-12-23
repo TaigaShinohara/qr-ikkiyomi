@@ -58,9 +58,9 @@ import org.robolectric.annotation.GraphicsMode
  * primary presentation) so goldens are stable across machines.
  *
  * The scan screen is covered in the states that do not need a real
- * camera: the permission-rationale state (what a first launch shows —
- * this app has no onboarding flow; the first-run hint lives on this
- * screen once the camera is live) and the image mode with detections.
+ * camera: the permission-rationale state (what the first-run pages lead
+ * to when the camera is refused; those pages are in OnboardingTest) and
+ * the image mode with detections.
  * The live-camera state itself cannot be rendered without a device.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -337,6 +337,7 @@ class ScreenScreenshotTest {
                 onExportBackup = {},
                 onImportBackup = {},
                 onDeleteAllHistory = {},
+                onShowGuide = {},
                 entryCount = 3,
                 scannedCount = 3,
                 ledgerCount = 1,

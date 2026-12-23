@@ -499,6 +499,8 @@ fun ScanScreen(
     vibrateOnDetect: Boolean,
     multiHintDone: Boolean,
     onMultiHintDone: () -> Unit,
+    // v0.8.0: the first-run hint points to 連続スキャン instead.
+    countFirst: Boolean = false,
     permissionRequestedBefore: Boolean,
     onPermissionRequested: () -> Unit,
     isInLibrary: (String) -> Boolean,
@@ -726,7 +728,10 @@ fun ScanScreen(
         }
     }
 
-    fun startLedger() = state.enterContinuousMode(onLedgerStart())
+    fun startLedger() {
+        if (countFirst && !multiHintDone) onMultiHintDone()
+        state.enterContinuousMode(onLedgerStart())
+    }
 
     fun endLedger() {
         val id = state.activeSessionId ?: return
@@ -859,7 +864,7 @@ fun ScanScreen(
     }
 
     // D-5: the first-run hint also retires itself the moment a multi
-    // detection actually happens; no onboarding screens are added.
+    // detection actually happens. It also stays for people who skipped the onboarding.
     LaunchedEffect(detections.size) {
         if (!multiHintDone && detections.size >= 2) onMultiHintDone()
     }
@@ -1437,7 +1442,11 @@ fun ScanScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            "複数のQRも一度に読めます",
+                            if (countFirst) {
+                                "「連続スキャンを開始」で数えます"
+                            } else {
+                                "複数のQRも一度に読めます"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )

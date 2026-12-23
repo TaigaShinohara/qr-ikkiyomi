@@ -13,11 +13,13 @@ import app.qrikkiyomi.core.Entry
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
+import app.qrikkiyomi.core.OnboardingFocus
 import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.core.defaultLedgerName
 import app.qrikkiyomi.core.withScan
 import app.qrikkiyomi.ui.CreateState
 import app.qrikkiyomi.ui.LedgerView
+import app.qrikkiyomi.ui.OnboardingState
 import app.qrikkiyomi.ui.ScanState
 import app.qrikkiyomi.ui.createFormKey
 
@@ -52,6 +54,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** R2-10: a parsed backup waiting for the user's confirmation. */
     var pendingImport by mutableStateOf<Backup?>(null)
 
+    /** The first-run pages while they are shown; null in normal use. */
+    var onboarding by mutableStateOf(if (store.needsOnboarding()) OnboardingState() else null)
+
     val scanState = ScanState()
     val createState = CreateState()
 
@@ -80,6 +85,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         flush()
+    }
+
+    /** Closes the first-run pages for good and opens the scan screen. */
+    fun finishOnboarding() {
+        onboarding?.focus?.let { store.countFirst = it == OnboardingFocus.COUNT }
+        store.finishOnboarding()
+        onboarding = null
+        tab = 0
     }
 
     // ---- Library ----
@@ -284,6 +297,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun saveUi(): Bundle = Bundle().apply {
         putInt("tab", tab)
+        onboarding?.let {
+            putInt("onboardingPage", it.page)
+            putString("onboardingFocus", it.focus?.name)
+        }
         // The system refuses oversized state and ends the app for it.
         if (createState.fields.values.sumOf { it.length } <= MAX_SAVED_CHARS) {
             putBundle("fields", Bundle().apply {
@@ -304,6 +321,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun restoreUi(b: Bundle) {
         tab = b.getInt("tab")
+        onboarding = if (b.containsKey("onboardingPage")) {
+            OnboardingState(
+                page = b.getInt("onboardingPage"),
+                focus = OnboardingFocus.entries
+                    .firstOrNull { it.name == b.getString("onboardingFocus") },
+            )
+        } else {
+            null
+        }
         b.getBundle("fields")?.let { f ->
             f.keySet().forEach { k -> f.getString(k)?.let { createState.fields[k] = it } }
             createState.type =

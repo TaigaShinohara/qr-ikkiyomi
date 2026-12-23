@@ -1,5 +1,6 @@
 package app.qrikkiyomi
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +58,8 @@ import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.ui.CreateScreen
 import app.qrikkiyomi.ui.LedgerView
 import app.qrikkiyomi.ui.LibraryScreen
+import app.qrikkiyomi.ui.OnboardingScreen
+import app.qrikkiyomi.ui.OnboardingState
 import app.qrikkiyomi.ui.QrTheme
 import app.qrikkiyomi.ui.ScanScreen
 import app.qrikkiyomi.ui.SettingsScreen
@@ -154,6 +158,33 @@ class MainActivity : ComponentActivity() {
                 // Registered before the screens, whose own steps win.
                 BackHandler(enabled = model.tab != 0) { model.tab = 0 }
 
+                val onboarding = model.onboarding
+                if (onboarding != null) {
+                    // The last page has explained why; whatever the answer,
+                    // the scan screen knows how to go on from it.
+                    val cameraLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.RequestPermission()
+                    ) { model.finishOnboarding() }
+                    key(onboarding) {
+                        OnboardingScreen(
+                            state = onboarding,
+                            onSkip = model::finishOnboarding,
+                            onLater = {
+                                model.finishOnboarding()
+                                Toast.makeText(
+                                    appContext, "スキャン画面で、いつでも試せます", Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            onStart = {
+                                cameraRequested = true
+                                store.cameraPermissionRequested = true
+                                cameraLauncher.launch(Manifest.permission.CAMERA)
+                            },
+                        )
+                    }
+                    return@QrTheme
+                }
+
                 Scaffold(
                     contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
                     bottomBar = {
@@ -201,6 +232,7 @@ class MainActivity : ComponentActivity() {
                                 autoCopyOnDetect = autoCopy,
                                 vibrateOnDetect = vibrate,
                                 multiHintDone = multiHintDone,
+                                countFirst = store.countFirst,
                                 onMultiHintDone = {
                                     multiHintDone = true
                                     store.multiHintDone = true
@@ -285,6 +317,7 @@ class MainActivity : ComponentActivity() {
                                     importLauncher.launch("*/*")
                                 },
                                 onDeleteAllHistory = model::deleteAllScanned,
+                                onShowGuide = { model.onboarding = OnboardingState() },
                                 entryCount = model.entries.size,
                                 scannedCount = model.entries.count { it.origin == Origin.SCANNED },
                                 ledgerCount = model.ledgers.size,
@@ -419,12 +452,15 @@ class MainActivity : ComponentActivity() {
                 ).show()
             }
             model.scanState.ledgerView = LedgerView.HIDDEN
+            // Someone who came with a picture or a text has a job to do.
+            model.onboarding = null
             model.sharedImageUri = it
             model.tab = 0
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
             if (text.isNotEmpty()) {
+                model.onboarding = null
                 // D-4: shared place text with coordinates becomes a GEO
                 // draft; anything else becomes a text-QR draft. R2-6: if
                 // the create form holds the user's own input, the draft
