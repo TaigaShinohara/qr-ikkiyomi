@@ -48,6 +48,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -83,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -919,6 +921,14 @@ private fun TryStage(t: Float, active: Boolean, onTried: () -> Unit) {
             pins = pins,
             // Anywhere on the picture will do; the phone need not be hit.
             modifier = Modifier
+                // The phone waits at the screen's edge, where pulling it in
+                // would mean "back". The system gives up 200dp at most: the
+                // middle, where a thumb takes hold.
+                .systemGestureExclusion { area ->
+                    val half = with(density) { 100.dp.toPx() }
+                    val middle = area.size.height / 2f
+                    Rect(0f, middle - half, area.size.width.toFloat(), middle + half)
+                }
                 .pointerInput(travel) {
                     detectDragGestures { change, amount ->
                         change.consume()
