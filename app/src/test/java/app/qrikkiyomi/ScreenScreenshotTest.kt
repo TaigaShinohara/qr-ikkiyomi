@@ -16,6 +16,7 @@ import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.ui.CreateScreen
 import app.qrikkiyomi.ui.CreateState
 import app.qrikkiyomi.ui.DetectedCode
+import app.qrikkiyomi.ui.LedgerEntryContent
 import app.qrikkiyomi.ui.LedgerView
 import app.qrikkiyomi.ui.LibraryScreen
 import app.qrikkiyomi.ui.QrTheme
@@ -455,6 +456,52 @@ class ScreenScreenshotTest {
                 showQrPreview = true,
             )
         }
+    }
+
+    // ---- v0.7.0 ----
+
+    @Test
+    @Config(qualifiers = LIGHT)
+    fun light_ledger_detail() {
+        val session = ledgerFixture()
+        val state = ScanState().apply {
+            ledgerView = LedgerView.DETAIL
+            ledgerDetailId = session.id
+        }
+        shot("light_ledger_detail.png", scanScreenContent(state, ledgers = listOf(session)))
+    }
+
+    /** One read opened from its row: the only place to delete it. */
+    @Test
+    fun ledger_entry() {
+        val entry = ledgerFixture().entries[2]
+        shot("ledger_entry.png") {
+            LedgerEntryContent(index = 2, entry = entry, duplicated = true, onDelete = {})
+        }
+    }
+
+    /** A narrow phone, large text, a four-digit count: nothing may fall off. */
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-night", fontScale = 2f)
+    fun large_text_ledger_active() {
+        val session = ledgerFixture().copy(
+            endedAt = null,
+            entries = List(1234) {
+                LedgerEntry(
+                    id = "n-$it", rawValue = "https://example.com/ticket/${it % 1200}",
+                    formatName = "QR_CODE", kind = CodeKind.URL, scannedAt = 1763776860000L,
+                )
+            },
+        )
+        val state = ScanState().apply {
+            continuousMode = true
+            activeSessionId = session.id
+            lastLedgerDuplicate = true
+        }
+        shot(
+            "large_text_ledger_active.png",
+            scanScreenContent(state, ledgers = listOf(session), activeSession = session),
+        )
     }
 
     private companion object {

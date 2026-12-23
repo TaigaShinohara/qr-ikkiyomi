@@ -249,19 +249,6 @@ object CodeClassifier {
         }
     }
 
-    /**
-     * True when a one-line raw preview would add nothing next to the
-     * summary (UX-11's rule, shared by the library rows and — since
-     * P2-2 — the scan result list): plain text's summary IS its first
-     * line, and a line that merely restates the summary is noise.
-     */
-    fun rawLineRedundant(raw: String, kind: CodeKind, summary: String): Boolean {
-        if (kind == CodeKind.TEXT) return true
-        val line = raw.replace("\n", " ").trim()
-        if (line.isEmpty()) return true
-        return line.startsWith(summary) || summary.startsWith(line.take(60))
-    }
-
     fun parseUrl(raw: String): UrlInfo? {
         // v0.6.0: read the text the way a browser does, or the host shown
         // is not the host opened. Browsers drop tabs and line breaks, and

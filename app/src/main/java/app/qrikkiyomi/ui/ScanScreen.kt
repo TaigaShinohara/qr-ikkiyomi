@@ -49,8 +49,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -96,6 +98,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -108,6 +111,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -133,6 +137,7 @@ import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.core.PhysicalLens
 import app.qrikkiyomi.core.VisibleFrame
 import app.qrikkiyomi.core.ZoomControl
+import app.qrikkiyomi.core.RowText
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -1059,7 +1064,7 @@ fun ScanScreen(
                         val offY = (viewSize.height - drawnH) / 2f
                         val px = offX + d.centerX * scale
                         val py = offY + d.centerY * scale
-                        val pinSizePx = with(density) { 44.dp.toPx() } // v0.4.6: pin touch box (DetectionPin)
+                        val pinSizePx = with(density) { QrSize.touch.toPx() } // pin touch box (DetectionPin)
                         DetectionPin(
                             index = index,
                             d = d,
@@ -1402,7 +1407,7 @@ fun ScanScreen(
                             offX + d.centerX * scale
                         }
                         val py = offY + d.centerY * scale
-                        val pinSizePx = with(density) { 44.dp.toPx() } // v0.4.6: pin touch box (DetectionPin)
+                        val pinSizePx = with(density) { QrSize.touch.toPx() } // pin touch box (DetectionPin)
                         DetectionPin(
                             index = index,
                             d = d,
@@ -1429,7 +1434,7 @@ fun ScanScreen(
                             .padding(top = 12.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
                             "複数のQRも一度に読めます",
@@ -1464,7 +1469,7 @@ fun ScanScreen(
                 if (cameraBound && !cameraFailed && presets.isNotEmpty()) {
                     Row(
                         modifier = Modifier.align(Alignment.BottomCenter)
-                            .padding(bottom = 10.dp),
+                            .padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         presets.forEach { preset ->
@@ -1474,7 +1479,7 @@ fun ScanScreen(
                                     .clip(CircleShape)
                                     .background(
                                         if (selected) {
-                                            MaterialTheme.colorScheme.primary
+                                            MaterialTheme.colorScheme.onSurface
                                         } else {
                                             MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
                                         }
@@ -1487,7 +1492,7 @@ fun ScanScreen(
                                     // touch target — the chips are
                                     // operated one-handed, often
                                     // while aiming at a far code.
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -1495,7 +1500,7 @@ fun ScanScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        MaterialTheme.colorScheme.surface
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
@@ -1588,7 +1593,7 @@ fun ScanScreen(
                     modifier = Modifier.align(Alignment.Center)
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     CircularProgressIndicator()
@@ -1622,11 +1627,11 @@ fun ScanScreen(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.width(QrSize.touch),
                         contentAlignment = Alignment.Center,
                     ) {
                         IconButton(
@@ -1648,7 +1653,7 @@ fun ScanScreen(
                                 // remains the name TalkBack uses.
                                 contentDescription = "ライト",
                                 tint = if (state.torchOn) {
-                                    MaterialTheme.colorScheme.primary
+                                    MaterialTheme.colorScheme.onSurface
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
@@ -1678,14 +1683,14 @@ fun ScanScreen(
                             modifier = Modifier.weight(1f)
                                 .semantics { contentDescription = "ズーム" },
                             colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
+                                thumbColor = MaterialTheme.colorScheme.onSurface,
+                                activeTrackColor = MaterialTheme.colorScheme.secondary,
                                 inactiveTrackColor = MaterialTheme.colorScheme.secondaryContainer,
                             ),
                         )
                     }
                     Box(
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.width(QrSize.touch),
                         contentAlignment = Alignment.Center,
                     ) {
                         IconButton(
@@ -1712,7 +1717,7 @@ fun ScanScreen(
                     // v0.5.2: icon only, like the rest of the toolbar
                     // (R4-1); the spoken name below is unchanged.
                     Box(
-                        modifier = Modifier.width(52.dp),
+                        modifier = Modifier.width(QrSize.touch),
                         contentAlignment = Alignment.Center,
                     ) {
                         IconButton(
@@ -1803,28 +1808,20 @@ fun ScanScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 } else {
-                    val dupRaws = remember(session.entries) { session.duplicateRaws() }
-                    LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        itemsIndexed(
-                            session.entries.asReversed(),
-                            key = { _, e -> e.id },
-                        ) { revIndex, e ->
-                            LedgerRow(
-                                index = session.entries.size - 1 - revIndex,
-                                entry = e,
-                                duplicated = e.rawValue in dupRaws,
-                                onDelete = {
-                                    state.lastLedgerDuplicate = false
-                                    onLedgerDeleteEntry(session.id, e.id)
-                                },
-                            )
-                        }
-                    }
+                    LedgerRows(
+                        session,
+                        newestFirst = true,
+                        onDelete = { entryId ->
+                            state.lastLedgerDuplicate = false
+                            onLedgerDeleteEntry(session.id, entryId)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         } else if (detections.isNotEmpty()) {
           Column(modifier = if (wideList) Modifier.weight(3f) else Modifier) {
-            // UX-6: the heading says how many and what a tap does.
+            // UX-6: the heading says how many were found.
             // R2-9: it is a live region, so TalkBack announces the count
             // as it changes instead of leaving the user in silence.
             Row(
@@ -1832,9 +1829,8 @@ fun ScanScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${detections.size}件見つけました（タップで開く）",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    foundLabel(detections),
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
@@ -1858,19 +1854,11 @@ fun ScanScreen(
                 },
             ) {
                 itemsIndexed(detections, key = { _, d -> d.rawValue }) { index, d ->
-                    val summaryText = CodeClassifier.summary(d.rawValue, d.kind)
-                    // R2-3 + P2-2: the preview line is the display-safe
-                    // form, and is dropped when it would just repeat the
-                    // summary (the library rows' UX-11 rule).
-                    val rawLine = CodeClassifier.maskedForDisplay(d.rawValue)
-                        .replace("\n", " ").trim()
-                    val showRawLine = rawLine.isNotEmpty() &&
-                        !CodeClassifier.rawLineRedundant(d.rawValue, d.kind, summaryText)
-                    val opened = state.openedRaw == d.rawValue
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
+                    CodeRow(
+                        title = RowText.title(d.rawValue, d.kind),
+                        modifier = Modifier
                             .background(
-                                if (opened) {
+                                if (state.openedRaw == d.rawValue) {
                                     MaterialTheme.colorScheme.surfaceVariant
                                 } else {
                                     Color.Transparent
@@ -1878,42 +1866,12 @@ fun ScanScreen(
                             )
                             // R2-9: one row = one operable, announceable
                             // node for assistive technology.
-                            .semantics(mergeDescendants = true) {}
-                            .clickable { openResult(d) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .clickable { openResult(d) },
+                        badge = { NumberBadge(index + 1) },
+                        note = { KindNote(d.rawValue, d.kind, d.formatName) },
                     ) {
-                        Box(
-                            modifier = Modifier.size(28.dp).clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "${index + 1}",
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(Modifier.size(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TypeChip(d.kind)
-                                if (d.count > 1) MiniChip("×${d.count}")
-                            }
-                            Text(
-                                summaryText,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                            )
-                            if (showRawLine) {
-                                Text(
-                                    rawLine.take(60),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
+                        if (d.count > 1) {
+                            Text("×${d.count}", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
@@ -1969,12 +1927,18 @@ fun ScanScreen(
     }
 }
 
+/** How many codes were found, counted the way a ledger counts them. */
+private fun foundLabel(detections: List<DetectedCode>): String {
+    val total = detections.sumOf { it.count }
+    return if (total == detections.size) "${total}件" else "${total}件（${detections.size}種類）"
+}
+
 /**
- * Catalog: DetectionPin — a numbered marker over a detected code.
- * R2-9: the pin announces itself ("3番目 Wi-Fi …") instead of being a
- * meaningless number to TalkBack. P2-10: the opened code's pin carries
- * a white ring, and long labels ("10×3") step down a type size so they
- * stay inside the 30dp circle.
+ * Catalog: DetectionPin — the list's NumberBadge, over the code it belongs
+ * to. How often the content occurs is said in the list, so the pin stays a
+ * plain number that matches its row. The opened code's pin has a white ring.
+ * The circle is 32dp, the touch target around it 48dp; call sites centre
+ * the pin by that box.
  */
 @Composable
 private fun DetectionPin(
@@ -1984,16 +1948,9 @@ private fun DetectionPin(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)?,
 ) {
-    val label = if (d.count > 1) "${index + 1}×${d.count}" else "${index + 1}"
-    // v0.4.6 (BEGINNER): the visible pin stays a 30dp circle, but the
-    // touch target around it is 44dp — a 30dp target over a live
-    // camera view is easy to miss with a fingertip, and a missed tap
-    // lands on the preview (focus) instead of the result. The extra
-    // ring is transparent, so the rendered image does not change;
-    // call sites centre the pin by the 44dp box.
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(QrSize.touch)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(role = Role.Button, onClick = onClick)
@@ -2001,54 +1958,30 @@ private fun DetectionPin(
                     Modifier
                 }
             )
-            .semantics {
+            .clearAndSetSemantics {
                 contentDescription =
-                    "${index + 1}番目 ${d.kind.label} ${CodeClassifier.summary(d.rawValue, d.kind)}"
+                    "${index + 1}番目 ${d.kind.label} ${RowText.title(d.rawValue, d.kind)}" +
+                    if (d.count > 1) " ${d.count}個" else ""
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .then(
-                    if (opened) {
-                        Modifier.border(2.dp, Color.White, CircleShape)
-                    } else {
-                        Modifier
-                    }
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                // R-3 / UX-3: onPrimary pairs with the primary background in
-                // both themes (white text was unreadable on the light-blue
-                // dark primary).
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = if (label.length >= 3) {
-                    MaterialTheme.typography.labelSmall
-                } else {
-                    MaterialTheme.typography.labelMedium
-                },
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        NumberBadge(
+            index + 1,
+            modifier = if (opened) Modifier.border(2.dp, Color.White, CircleShape) else Modifier,
+        )
     }
 }
 
+private const val DUPLICATE_WARNING = "この台帳で読み済みです"
+
 /**
- * Catalog: SessionCounter — the continuous mode's home base, fixed
- * under the toolbar (UI_CATALOG: 表示位置は下部固定）. The count is
- * the hero, so the operator can work eyes-up and only glance to
- * confirm (the most recent read itself is the ledger list's top row,
- * directly below — v0.5.1 MINIMAL round 3 removed the counter's own
- * copy of it). The duplicate warning appears
- * only when the last read was one (§2.3) — quiet normally, loud only
- * then (ART_DIRECTION §2). The three desk actions are all secondary
- * buttons: while the mode runs, the recommended action is "keep
- * scanning", which needs no button at all.
+ * Catalog: SessionCounter — the continuous mode's home base, fixed under
+ * the toolbar. The count is the hero, large enough to check at a glance
+ * from the phone's place on the desk. The duplicate warning sits beside it,
+ * in room that is always there, so the list below does not jump when it
+ * comes and goes (it goes underneath when there is no such room). While the
+ * mode runs the recommended action is "keep scanning", which needs no
+ * button: the three actions are all secondary.
  */
 @Composable
 private fun SessionCounter(
@@ -2060,58 +1993,84 @@ private fun SessionCounter(
     onEnd: () -> Unit,
 ) {
     val count = session?.entries?.size ?: 0
+    val kinds = remember(session?.entries) { session?.distinctCount() ?: 0 }
     val countLabel = remember(session?.entries) { session?.countLabel() ?: "0件" }
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            androidx.compose.material3.HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+    // Four digits, or large text, take the whole width.
+    val warningBelow = count >= 1000 || isLargeText()
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(horizontal = QrSpacing.gutter, vertical = QrSpacing.sm),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(QrSpacing.lg),
+        ) {
+            Row(
+                modifier = Modifier.clearAndSetSemantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = "台帳の件数 $countLabel"
+                },
+                horizontalArrangement = Arrangement.spacedBy(QrSpacing.xs),
             ) {
-                // v0.5.1 (MINIMAL round 3, N3-1/N3-2): the count stands
-                // alone here. The "直近: …" line repeated the ledger
-                // list's top row (which carries the same summary plus
-                // kind, time and the duplicate marker), and the
-                // 一時停止中 chip repeated the pause button's own label
-                // (再開する while paused). Both were same-screen
-                // re-displays; the list top row and the button are the
-                // canonical homes. The paused state stays announced
-                // through the button label.
+                // Already far larger than any text setting asks for; growing
+                // all the way with it would push the warning off the screen.
+                val scale = LocalDensity.current.fontScale
+                val display = MaterialTheme.typography.displayLarge
+                val shrink = min(scale, 1.2f) / scale
                 Text(
-                    countLabel,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics {
-                        liveRegion = LiveRegionMode.Polite
-                        contentDescription = "台帳の件数 $countLabel"
-                    },
+                    "$count",
+                    style = display.copy(
+                        fontSize = display.fontSize * shrink,
+                        lineHeight = display.lineHeight * shrink,
+                    ),
+                    modifier = Modifier.alignByBaseline(),
+                    maxLines = 1,
                 )
-                if (duplicateWarning) {
-                    Spacer(Modifier.height(6.dp))
-                    WarningBanner("重複しています — この台帳で読み済みです", announce = true)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryActionButton(
-                        if (paused) "再開する" else "一時停止",
-                        onClick = onTogglePause,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryActionButton(
-                        "1件戻す",
-                        onClick = onUndo,
-                        modifier = Modifier.weight(1f),
-                        enabled = count > 0,
-                    )
-                    SecondaryActionButton(
-                        "終了",
-                        onClick = onEnd,
-                        modifier = Modifier.weight(1f),
-                    )
+                // Stacked, so three digits still leave the warning its room.
+                Column(modifier = Modifier.alignBy(LastBaseline)) {
+                    if (kinds != count) {
+                        Text(
+                            "${kinds}種類",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    Text("件", style = MaterialTheme.typography.titleLarge)
                 }
             }
+            if (duplicateWarning && !warningBelow) {
+                Box(modifier = Modifier.weight(1f)) {
+                    WarningBanner(DUPLICATE_WARNING, announce = true)
+                }
+            }
+        }
+        if (duplicateWarning && warningBelow) {
+            Spacer(Modifier.height(QrSpacing.xs))
+            WarningBanner(DUPLICATE_WARNING, announce = true)
+        }
+        Spacer(Modifier.height(QrSpacing.sm))
+        Row(
+            // One height, also when large text wraps one of the labels.
+            modifier = Modifier.height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(QrSpacing.sm),
+        ) {
+            SecondaryActionButton(
+                if (paused) "再開する" else "一時停止",
+                onClick = onTogglePause,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            SecondaryActionButton(
+                "1件戻す",
+                onClick = onUndo,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                enabled = count > 0,
+            )
+            SecondaryActionButton(
+                "終了",
+                onClick = onEnd,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
         }
     }
 }

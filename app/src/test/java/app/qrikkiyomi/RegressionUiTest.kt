@@ -102,7 +102,7 @@ class RegressionUiTest {
         )
         ActivityScenario.launch(MainActivity::class.java).use {
             tap("宝箱")
-            tap("example.com")
+            tap("example.com/1")
             tap("再編集", scroll = true)
             rule.onNode(hasSetTextAction()).performTextReplacement("https://example.com/2")
             tap("変更を保存", scroll = true)
@@ -197,6 +197,24 @@ class RegressionUiTest {
                 assertFalse(it.isFinishing)
             }
             assertEquals(LedgerView.HIDDEN, model(scenario).scanState.ledgerView)
+        }
+    }
+
+    @Test
+    fun aLedgerRowIsDeletedFromInsideTheRow() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity {
+                m.applyImport(Backup(emptyList(), listOf(ledger("l", "one", "two"))))
+                m.scanState.ledgerDetailId = "l"
+                m.scanState.ledgerView = LedgerView.DETAIL
+            }
+            tap("two")
+            assertEquals(2, m.ledgers.single().entries.size)
+            tap("この行を削除")
+            assertEquals(2, m.ledgers.single().entries.size)
+            tap("削除")
+            assertEquals(listOf("one"), m.ledgers.single().entries.map { it.rawValue })
         }
     }
 

@@ -371,7 +371,7 @@ class MainActivity : ComponentActivity() {
                     Dialog(onDismissRequest = { }) {
                         Surface(shape = MaterialTheme.shapes.medium) {
                             Row(
-                                modifier = Modifier.padding(20.dp),
+                                modifier = Modifier.padding(24.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 CircularProgressIndicator()

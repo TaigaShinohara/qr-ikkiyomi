@@ -15,11 +15,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Design tokens for QRいっき読み (ART_DIRECTION v1.1, DESIGN_REVIEW 2026-11-14).
+ * Design tokens for QRいっき読み (ART_DIRECTION v1.2).
  *
  * Colour personality: deep navy / indigo as the one accent, soft blue-white
  * tints around it, neutral blue-grey surfaces. Saturated colour appears only
- * where it carries meaning (main action, detection pins, warnings, the
+ * where it carries meaning (numbers, the one main action, warnings, the
  * favourite star). Everything else stays quiet so the camera, the QR and the
  * one recommended action remain the loudest things on screen.
  */
@@ -36,6 +36,16 @@ object QrSpacing {
 
     /** Vertical gap between sections on a scrolling screen. */
     val section = 24.dp
+}
+
+/** Sizes shared by the numbers and rows that tie the screens together. */
+object QrSize {
+    /** The numbered circle: the same on the camera, in lists, in ledgers. */
+    val badge = 32.dp
+    val badgeIcon = 18.dp
+    val smallIcon = 16.dp
+    val touch = 48.dp
+    val row = 64.dp
 }
 
 /** Role colours that Material does not carry (warnings, favourite star). */
@@ -97,6 +107,13 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = Color(0xFF44536A),
     outline = Color(0xFF75808F),
     outlineVariant = Color(0xFFC7D1DD),
+    // Bars, sheets, dialogs and menus. Left out, Material fills these in
+    // with its own purple-grey, which is not a colour of this app.
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFFFFFFF),
+    surfaceContainerHigh = Color(0xFFFFFFFF),
+    surfaceContainerHighest = Color(0xFFE7EDF4),
     error = Color(0xFFB3261E),
     onError = Color.White,
     errorContainer = Color(0xFFF9DEDC),
@@ -124,6 +141,11 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF9FB0C3),
     outline = Color(0xFF5B6B7D),
     outlineVariant = Color(0xFF2A394A),
+    surfaceContainerLowest = Color(0xFF0B1118),
+    surfaceContainerLow = Color(0xFF111A24),
+    surfaceContainer = Color(0xFF111A24),
+    surfaceContainerHigh = Color(0xFF172230),
+    surfaceContainerHighest = Color(0xFF1D2A38),
     error = Color(0xFFF2B8B5),
     onError = Color(0xFF601410),
     errorContainer = Color(0xFF8C1D18),
@@ -135,6 +157,11 @@ private val DarkColors = darkColorScheme(
 // titleMedium semibold), body (bodyLarge / bodyMedium), notes (bodySmall /
 // labelMedium muted). Headings carry their rank by weight, not by new sizes.
 private val QrTypography = Typography(
+    // Only for the count of a running session, read from arm's length.
+    displayLarge = TextStyle(
+        fontWeight = FontWeight.Bold, fontSize = 72.sp, lineHeight = 76.sp,
+        fontFeatureSettings = "tnum",
+    ),
     headlineSmall = TextStyle(
         fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp,
     ),
