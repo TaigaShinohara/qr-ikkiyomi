@@ -19,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,7 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.qrikkiyomi.core.Entry
 import app.qrikkiyomi.core.Origin
@@ -53,8 +57,9 @@ private fun MemoEditor(entry: Entry, onSave: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             minLines = 1,
             maxLines = 4,
+            shape = MaterialTheme.shapes.medium,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         SecondaryActionButton(
             "メモを保存",
             onClick = {
@@ -122,15 +127,24 @@ fun LibraryScreen(
             // the searchable fields in the label was a sentence doing a
             // word's job. Search still covers content, kind, memo and
             // folder, all of which are visible on the rows themselves.
-            label = { Text("検索") },
+            placeholder = { Text("検索") },
             leadingIcon = {
                 androidx.compose.material3.Icon(
                     Icons.Filled.Search,
                     contentDescription = null,
                 )
             },
-            modifier = Modifier.fillMaxWidth().padding(QrSpacing.gutter),
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = QrSpacing.gutter)
+                .padding(top = QrSpacing.lg, bottom = QrSpacing.sm)
+                .semantics { contentDescription = "検索" },
             singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedBorderColor = Color.Transparent,
+            ),
         )
         // D-7 / UX-10: the filter row exists only when there is something
         // to filter by — folders, or at least one favourite.
@@ -228,7 +242,7 @@ fun LibraryScreen(
                                 sel.qrMargin ?: 2,
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         // v0.3.0: auxiliaries share the one secondary-button
                         // shape and flow onto the next line instead of
                         // squeezing into a single row.
@@ -322,6 +336,7 @@ fun LibraryScreen(
                         onValueChange = { folderText = it },
                         label = { Text("フォルダ名（空で未分類）") },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
                     )
                     if (folders.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))

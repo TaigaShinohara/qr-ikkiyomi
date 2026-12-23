@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,7 +66,10 @@ fun SettingsScreen(
         // bottom-nav tab already says it; the headline was a re-display.
         // v0.4.3 (MINIMAL N-13): toggle descriptions keep only the part
         // the label does not already say.
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = QrSize.touch),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("スキャンしたら自動で履歴に保存", style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -79,11 +82,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = autoSaveOnDetect, onCheckedChange = onToggleAutoSaveOnDetect)
+            QrSwitch(checked = autoSaveOnDetect, onCheckedChange = onToggleAutoSaveOnDetect)
         }
 
         Spacer(Modifier.height(16.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = QrSize.touch),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("開いたコードを履歴に保存", style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -92,11 +98,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = autoSaveHistory, onCheckedChange = onToggleAutoSave)
+            QrSwitch(checked = autoSaveHistory, onCheckedChange = onToggleAutoSave)
         }
 
         Spacer(Modifier.height(16.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = QrSize.touch),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 // v0.5.4 (GAP_GAMMA): auto-copy on read. The
                 // description keeps only the two facts the label
@@ -111,20 +120,26 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = autoCopyOnDetect, onCheckedChange = onToggleAutoCopyOnDetect)
+            QrSwitch(checked = autoCopyOnDetect, onCheckedChange = onToggleAutoCopyOnDetect)
         }
 
         Spacer(Modifier.height(16.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = QrSize.touch),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 // No description: the label is the whole fact.
                 Text("検出時に振動", style = MaterialTheme.typography.bodyLarge)
             }
-            Switch(checked = vibrateOnDetect, onCheckedChange = onToggleVibrate)
+            QrSwitch(checked = vibrateOnDetect, onCheckedChange = onToggleVibrate)
         }
 
         Spacer(Modifier.height(16.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = QrSize.touch),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 // Phase 2 (§2.3): the duplicate warning is spec'd as
                 // optional — this is its switch.
@@ -134,7 +149,7 @@ fun SettingsScreen(
                 // delivery channels spelled out.
                 Text("連続スキャンで重複を警告", style = MaterialTheme.typography.bodyLarge)
             }
-            Switch(checked = warnOnLedgerDuplicate, onCheckedChange = onToggleWarnOnLedgerDuplicate)
+            QrSwitch(checked = warnOnLedgerDuplicate, onCheckedChange = onToggleWarnOnLedgerDuplicate)
         }
 
         Spacer(Modifier.height(QrSpacing.section))
@@ -157,7 +172,7 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0 to "しない", 30 to "30日", 90 to "90日", 180 to "180日").forEach { (days, label) ->
                 FilterChip(

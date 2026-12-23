@@ -15,8 +15,8 @@ android {
         applicationId = "app.qrikkiyomi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.6.0"
+        versionCode = 19
+        versionName = "0.7.0"
     }
 
     // Signing (2026-11-15): the key lives in the project's persistent

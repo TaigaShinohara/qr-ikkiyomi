@@ -179,7 +179,7 @@ fun ResultContent(
     } else {
         Modifier.fillMaxWidth()
     }
-    Column(modifier = scrollMod.padding(horizontal = QrSpacing.gutter, vertical = 20.dp)) {
+    Column(modifier = scrollMod.padding(horizontal = QrSpacing.gutter, vertical = 16.dp)) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -230,7 +230,7 @@ fun ResultContent(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             if (urlInfo.isMalformedHost) {
                 WarningBanner("ドメインの表記が正しくありません。表示と違うサイトが開く可能性があります。", strong = true)
                 Spacer(Modifier.height(8.dp))
@@ -266,7 +266,7 @@ fun ResultContent(
         }
 
         if (kind == CodeKind.WIFI && wifi != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             // FR-SAFE-03: SSID and encryption are shown before connecting.
             // v0.4.3 (MINIMAL N-6): the SSID is already the headline
             // ("Wi-Fi: <ssid>"), so this line carries only the encryption;
@@ -312,7 +312,7 @@ fun ResultContent(
             if (cName != null || cTel != null || cEmail != null || cOrg != null || cUrl != null ||
                 contactAddress != null
             ) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 // v0.5.2 (MINIMAL round 4, R4-3): the field names are
                 // the kind icons the app already uses (Call / Email /
                 // Business / Link — the same vocabulary as TypeChip),
@@ -334,7 +334,7 @@ fun ResultContent(
         if (kind == CodeKind.EVENT) {
             // R2-8 / FR-SAFE-03: the when and where, formatted for a
             // human — not the raw iCalendar lines further down.
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             if (eventStart != null) {
                 Text("開始: ${QrFactory.formatEventDateTime(eventStart)}")
                 // A missing or backwards end falls back to one hour,
@@ -361,7 +361,7 @@ fun ResultContent(
             // also the R2-3 unmask; masked-by-default still holds
             // because the folded state shows nothing at all.
             if (showRaw) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     rawValue,
                     style = MaterialTheme.typography.bodyMedium,
@@ -376,7 +376,7 @@ fun ResultContent(
             // the explicitly revealed raw value — it stays.
             val rawText = if (showRaw) rawValue else displayRaw
             if (rawText.trim() != summary.trim()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     rawText,
                     style = MaterialTheme.typography.bodyMedium,
@@ -385,14 +385,14 @@ fun ResultContent(
             }
         }
         if (alreadySaved) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "このコードは宝箱に保存済みです",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
 
         // ---- The one recommended action ----
         when (kind) {
@@ -498,7 +498,7 @@ fun ResultContent(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         // v0.3.0: auxiliaries use the shared secondary button and flow, so
         // three of them never squeeze each other on a narrow screen.
         androidx.compose.foundation.layout.FlowRow(
@@ -603,7 +603,7 @@ private fun ContactFieldRow(
         Icon(
             icon,
             contentDescription = fieldName,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(QrSize.badgeIcon),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.size(8.dp))

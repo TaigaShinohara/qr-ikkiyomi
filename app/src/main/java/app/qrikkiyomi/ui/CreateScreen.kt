@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -31,12 +32,14 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -269,7 +272,7 @@ fun CreateScreen(
     val isSavedState = payload != null && state.lastSavedKey != null &&
         state.lastSavedKey == currentKey
 
-    fun pasteFromClipboard() {
+    fun pasteInto(key: String) {
         // FR-SCAN-08 / UX-13-2: an explicit paste button (the clipboard is
         // never read automatically).
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -278,15 +281,7 @@ fun CreateScreen(
             Toast.makeText(context, "クリップボードにテキストがありません", Toast.LENGTH_SHORT).show()
             return
         }
-        when (type) {
-            CreateType.URL -> fields["url"] = text
-            CreateType.TEXT -> fields["text"] = text
-            else -> {
-                state.type = CreateType.TEXT
-                fields["text"] = text
-            }
-        }
-        state.editingId = null
+        fields[key] = text
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -295,41 +290,17 @@ fun CreateScreen(
         if (payload != null) {
             QrPreview(
                 payload = payload,
-                modifier = Modifier.fillMaxWidth(),
-                sizeDp = 120,
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = QrSpacing.gutter).padding(top = QrSpacing.lg),
+                sizeDp = 144,
                 ec = ec,
                 margin = margin,
-            )
-            Text(
-                CodeClassifier.summary(payload, CodeClassifier.classify(payload)),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
 
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("作る種類", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                // v0.3.0: paste is a supporting action, not a peer of the
-                // section title — a quiet text button with an icon, no box.
-                // v0.5.2 (MINIMAL round 4, C4-1): the label is just
-                // 貼り付け — the paste glyph carries the source (the
-                // clipboard is the only thing one pastes from), and the
-                // empty-clipboard toast still names it in full.
-                TextButton(onClick = { pasteFromClipboard() }) {
-                    Icon(
-                        Icons.Filled.ContentPaste,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.size(4.dp))
-                    Text("貼り付け")
-                }
-            }
-            Spacer(Modifier.height(8.dp))
             // Catalog: TypePickerGrid (R-5: icon + name)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CreateType.values().forEach { t ->
@@ -341,8 +312,11 @@ fun CreateScreen(
                         },
                         label = { Text(t.label) },
                         leadingIcon = {
-                            Icon(createTypeIcon(t), contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(createTypeIcon(t), contentDescription = null, modifier = Modifier.size(QrSize.badgeIcon))
                         },
+                        colors = FilterChipDefaults.filterChipColors(
+                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                     )
                 }
             }
@@ -362,6 +336,17 @@ fun CreateScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     singleLine = spec.key != "text" && spec.key != "body",
                     keyboardOptions = KeyboardOptions(keyboardType = spec.keyboard),
+                    shape = MaterialTheme.shapes.medium,
+                    // The two fields people arrive at with something copied.
+                    trailingIcon = if (spec.key == "url" || (type == CreateType.TEXT && spec.key == "text")) {
+                        {
+                            IconButton(onClick = { pasteInto(spec.key) }) {
+                                Icon(Icons.Filled.ContentPaste, contentDescription = "貼り付け")
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     isError = error != null,
                     supportingText = if (error != null) {
                         { Text(error, color = MaterialTheme.colorScheme.error) }
@@ -390,7 +375,7 @@ fun CreateScreen(
 
             if (type == CreateType.WIFI) {
                 Spacer(Modifier.height(8.dp))
-                Text("暗号化方式", style = MaterialTheme.typography.labelLarge)
+                Text("暗号化方式", style = MaterialTheme.typography.bodyLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("WPA", "WEP", "nopass").forEach { enc ->
                         FilterChip(
@@ -404,6 +389,10 @@ fun CreateScreen(
                     Checkbox(
                         checked = fields["hidden"] == "true",
                         onCheckedChange = { fields["hidden"] = it.toString() },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = MaterialTheme.colorScheme.secondary,
+                            checkmarkColor = MaterialTheme.colorScheme.onSecondary,
+                        ),
                     )
                     Text("隠しネットワーク (SSID非公開)")
                 }
@@ -429,11 +418,11 @@ fun CreateScreen(
             // "詳細設定" fold; the defaults (M / 1024 / 4) are only noted.
             Row(
                 modifier = Modifier.fillMaxWidth().clickable { state.showDetails = !state.showDetails }
-                    .padding(vertical = 6.dp),
+                    .heightIn(min = QrSize.touch),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("詳細設定", style = MaterialTheme.typography.labelLarge)
+                    Text("詳細設定", style = MaterialTheme.typography.bodyLarge)
                     // v0.3.0: the summary mirrors the actual values and is
                     // split into two short lines, so device text scaling can
                     // no longer strand a two-character orphan line.
@@ -452,7 +441,7 @@ fun CreateScreen(
                 )
             }
             if (state.showDetails) {
-                Text("誤り訂正レベル", style = MaterialTheme.typography.labelLarge)
+                Text("誤り訂正レベル", style = MaterialTheme.typography.bodyLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("L", "M", "Q", "H").forEach { lv ->
                         FilterChip(selected = ecLabel == lv, onClick = { state.ecLabel = lv }, label = { Text(lv) })
@@ -466,8 +455,8 @@ fun CreateScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(10.dp))
-                Text("PNGのサイズ", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(16.dp))
+                Text("PNGのサイズ", style = MaterialTheme.typography.bodyLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(512, 1024, 2048).forEach { sizePx ->
                         FilterChip(
@@ -477,11 +466,11 @@ fun CreateScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(16.dp))
                 // v0.4.6 (BEGINNER): "クワイエットゾーン" is spec
                 // vocabulary; the everyday word (余白) already leads,
                 // so the parenthesis keeps only the unit.
-                Text("余白（マスの数）", style = MaterialTheme.typography.labelLarge)
+                Text("余白（マスの数）", style = MaterialTheme.typography.bodyLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0, 2, 4, 8).forEach { m ->
                         FilterChip(
@@ -563,7 +552,7 @@ fun CreateScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // B-19: generation + IO run in the background and an
                     // over-capacity payload now says why, instead of the

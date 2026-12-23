@@ -8,13 +8,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Message
 import androidx.compose.material.icons.automirrored.filled.Notes
@@ -36,6 +40,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -49,10 +55,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.Entry
 import app.qrikkiyomi.core.QrFactory
+import app.qrikkiyomi.core.RowText
 
 /** Catalog: PrimaryActionButton — the one big recommended action. */
 @Composable
@@ -60,7 +69,7 @@ fun PrimaryActionButton(text: String, enabled: Boolean = true, onClick: () -> Un
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().height(52.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.medium,
     ) {
         Text(text, style = MaterialTheme.typography.titleMedium)
@@ -91,18 +100,25 @@ fun SecondaryActionButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(48.dp),
+        // Grows, rather than cutting the word off, when the text is large.
+        modifier = modifier.heightIn(min = QrSize.touch),
         shape = MaterialTheme.shapes.medium,
+        contentPadding = PaddingValues(horizontal = QrSpacing.lg, vertical = QrSpacing.sm),
         border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = if (danger) {
                 MaterialTheme.colorScheme.error
             } else {
-                MaterialTheme.colorScheme.primary
+                MaterialTheme.colorScheme.onSurface
             },
         ),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
     }
 }
 
@@ -126,11 +142,11 @@ fun TypeChip(kind: CodeKind) {
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(kindIcon(kind), contentDescription = null, modifier = Modifier.size(14.dp))
+        Icon(kindIcon(kind), contentDescription = null, modifier = Modifier.size(QrSize.smallIcon))
         Text(kind.label, style = MaterialTheme.typography.labelMedium)
     }
 }
@@ -142,7 +158,7 @@ fun MiniChip(text: String) {
         modifier = Modifier
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(text, style = MaterialTheme.typography.labelMedium)
     }
@@ -168,7 +184,7 @@ fun WarningBanner(text: String, strong: Boolean = false, announce: Boolean = fal
                 }
             )
             .clip(MaterialTheme.shapes.medium).background(bg)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Text(text, color = fg, style = MaterialTheme.typography.bodyMedium)
     }
@@ -245,77 +261,176 @@ fun ReencodedNote(formatName: String) {
     )
 }
 
-/** Catalog: HistoryRow — one library entry in the 宝箱 list. */
+/**
+ * Catalog: NumberBadge — a number the user counts by. The pin over the
+ * camera, the result list and the ledger all draw this one part, so
+ * "3" on the shelf and "3" in the list are visibly the same thing.
+ */
 @Composable
-fun HistoryRow(entry: Entry, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+fun NumberBadge(number: Int, modifier: Modifier = Modifier) {
+    val label = "$number"
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = QrSize.badge)
+            .height(QrSize.badge)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        // UX-11: the raw-value line is dropped when it would just repeat the
-        // summary (always the case for plain text, whose summary IS the
-        // first line), so each row shows summary + timestamp at minimum.
-        // R2-3: the line shown is the display-safe form (Wi-Fi passwords
-        // masked); P2-2 shares the redundancy rule with the scan list.
-        val summaryText = CodeClassifier.summary(entry.rawValue, entry.kind)
-        val rawLine = CodeClassifier.maskedForDisplay(entry.rawValue).replace("\n", " ").trim()
-        val showRawLine = rawLine.isNotEmpty() &&
-            !CodeClassifier.rawLineRedundant(entry.rawValue, entry.kind, summaryText)
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = if (label.length >= 3) {
+                MaterialTheme.typography.labelMedium
+            } else {
+                MaterialTheme.typography.labelLarge
+            },
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Catalog: IconBadge — the NumberBadge's place in lists nobody counts. */
+@Composable
+fun IconBadge(icon: ImageVector, contentDescription: String?) {
+    Box(
+        modifier = Modifier.size(QrSize.badge).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription, modifier = Modifier.size(QrSize.badgeIcon))
+    }
+}
+
+/**
+ * Catalog: CodeRow — the one list row of this app: a badge, what it is, one
+ * quiet line, and on the right whatever the list is about (time, ×n, star).
+ * Large text moves the words on the right under the note, so the title keeps
+ * its width; [trailingStays] is for a star, which does not grow with text.
+ */
+@Composable
+fun CodeRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    badge: @Composable () -> Unit,
+    note: @Composable () -> Unit,
+    trailingStays: Boolean = false,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    val below = !trailingStays && isLargeText()
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = QrSize.row)
+            .padding(horizontal = QrSpacing.gutter, vertical = QrSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(QrSpacing.md),
+    ) {
+        badge()
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeChip(entry.kind)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (entry.origin.name == "CREATED") "作成" else "読取",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (entry.folder.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        entry.folder,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
             Text(
-                summaryText,
+                title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (showRawLine) {
-                Text(
-                    rawLine.take(60),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+            note()
+            if (below) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(QrSpacing.sm),
+                    content = trailing,
                 )
             }
-            Text(
-                QrFactory.formatTimestamp(entry.createdAt),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-        // P2-10: the star keeps its 28dp visual size but gets a 48dp
-        // touch target — it is the row's only direct action and was easy
-        // to miss with a fingertip.
+        if (!below) trailing()
+    }
+}
+
+/** Text large enough that side-by-side words no longer fit a phone. */
+@Composable
+fun isLargeText(): Boolean = LocalDensity.current.fontScale > 1.3f
+
+/** A quiet line of a [CodeRow]. */
+@Composable
+fun RowNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** The quiet line of a numbered row: the kind's icon, then the details. */
+@Composable
+fun KindNote(raw: String, kind: CodeKind, formatName: String) {
+    val detail = RowText.urlDetail(raw, kind)
+    val words = detail
+        ?: if (kind == CodeKind.TEXT && formatName != "QR_CODE") friendlyFormatName(formatName) else kind.label
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(QrSpacing.xs),
+    ) {
+        Icon(
+            kindIcon(kind),
+            // Named only where the words beside it are not already the kind.
+            contentDescription = if (words == kind.label) null else kind.label,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(QrSize.smallIcon),
+        )
+        RowNote(words)
+    }
+}
+
+/** Catalog: HistoryRow — one library entry in the 宝箱 list. */
+@Composable
+fun HistoryRow(entry: Entry, onClick: () -> Unit, onToggleFavorite: () -> Unit) {
+    CodeRow(
+        title = RowText.fullTitle(entry.rawValue, entry.kind),
+        modifier = Modifier.clickable(onClick = onClick),
+        trailingStays = true,
+        badge = { IconBadge(kindIcon(entry.kind), entry.kind.label) },
+        note = {
+            RowNote(
+                listOf(
+                    if (entry.origin.name == "CREATED") "作成" else "読取",
+                    QrFactory.formatTimestamp(entry.createdAt),
+                    entry.folder,
+                ).filter { it.isNotEmpty() }.joinToString(" ・ "),
+            )
+        },
+    ) {
         Box(
-            modifier = Modifier.size(48.dp).clickable(onClick = onToggleFavorite),
+            modifier = Modifier.size(QrSize.touch).clip(CircleShape).clickable(onClick = onToggleFavorite),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (entry.favorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
                 contentDescription = if (entry.favorite) "お気に入りを外す" else "お気に入りにする",
                 tint = if (entry.favorite) favoriteColor() else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp),
             )
         }
     }
+}
+
+/**
+ * Catalog: QrSwitch — on is slate, not navy: a settings page full of navy
+ * would outshout the numbers and the main action.
+ */
+@Composable
+fun QrSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
+            checkedTrackColor = MaterialTheme.colorScheme.secondary,
+        ),
+    )
 }
 
 /** Catalog: FolderChipRow — folder filter chips; hidden when there are no folders. */

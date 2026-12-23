@@ -12,25 +12,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.LedgerCsv
@@ -50,6 +53,7 @@ import app.qrikkiyomi.core.hasDefaultName
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.QrFactory
+import app.qrikkiyomi.core.RowText
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,138 +73,156 @@ private fun ledgerTime(millis: Long): String =
 @Composable
 fun LedgerSessionRow(session: LedgerSession, onClick: () -> Unit) {
     val countLabel = remember(session.entries) { session.countLabel() }
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    session.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
-                if (session.isOpen) {
-                    Spacer(Modifier.width(8.dp))
-                    MiniChip("未終了")
-                }
-            }
-            Text(
-                // v0.5.1 (MINIMAL round 3, N3-3): a default-named
-                // session's name already IS the start time, so the
-                // sub-line keeps only the count; renamed sessions keep
-                // the full "開始" segment.
+    CodeRow(
+        title = session.name,
+        modifier = Modifier.clickable(onClick = onClick),
+        badge = { IconBadge(Icons.AutoMirrored.Filled.ListAlt, contentDescription = null) },
+        note = {
+            RowNote(
+                // A default name already is the start time.
                 if (session.hasDefaultName()) {
                     countLabel
                 } else {
-                    "${QrFactory.formatTimestamp(session.startedAt)} 開始 ・ $countLabel"
+                    "$countLabel ・ ${QrFactory.formatTimestamp(session.startedAt)}"
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        // v0.5.2 (MINIMAL round 4, R4-6): the drill-in sign is the
-        // platform's chevron glyph, not a text character wearing an
-        // icon's job — same meaning, drawn in the icon vocabulary.
-        // Decorative for TalkBack (the row itself is the action).
+        },
+    ) {
+        if (session.isOpen) MiniChip("未終了")
         Icon(
             Icons.Filled.ChevronRight,
-            contentDescription = null,
+            contentDescription = null, // the row itself is the action
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 /**
- * Catalog: LedgerRow — one scan inside a session, shown in scan order
- * with its sequence number. A row whose content occurs more than once
- * in the session carries the 重複 marker (the list-side half of the
- * §2.3 duplicate rule; the scan-side half is the warning at read
- * time). [onDelete] is null in read-only contexts.
+ * Catalog: LedgerRow — one scan inside a session, with its sequence number.
+ * Every row of a repeated content carries the 重複 marker, the first one
+ * too: at a reception desk both are "the duplicate pair". (The CSV marks
+ * only 2nd-and-later rows; see LedgerCsv.)
  */
 @Composable
-fun LedgerRow(
+private fun LedgerRow(index: Int, entry: LedgerEntry, duplicated: Boolean, onClick: () -> Unit) {
+    CodeRow(
+        title = RowText.title(entry.rawValue, entry.kind),
+        modifier = Modifier.clickable(onClick = onClick),
+        badge = { NumberBadge(index + 1) },
+        note = { KindNote(entry.rawValue, entry.kind, entry.formatName) },
+    ) {
+        if (duplicated) DuplicateChip()
+        RowNote(ledgerTime(entry.scannedAt))
+    }
+}
+
+/**
+ * The reads of a session. A tap opens one, and deleting lives in there: a
+ * cross on every row sat right where a thumb scrolls the list. The opened
+ * read is held here and not in its row, because a running session keeps
+ * pushing rows down, and a row that leaves the screen loses its state.
+ */
+@Composable
+fun LedgerRows(
+    session: LedgerSession,
+    newestFirst: Boolean,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dupRaws = remember(session.entries) { session.duplicateRaws() }
+    var openId by remember(session.id) { mutableStateOf<String?>(null) }
+    val last = session.entries.size - 1
+    LazyColumn(modifier = modifier.fillMaxWidth()) {
+        items(session.entries.size, key = { session.entries[if (newestFirst) last - it else it].id }) {
+            val index = if (newestFirst) last - it else it
+            val entry = session.entries[index]
+            LedgerRow(index, entry, entry.rawValue in dupRaws, onClick = { openId = entry.id })
+        }
+    }
+    val openIndex = session.entries.indexOfFirst { it.id == openId }
+    if (openIndex >= 0) {
+        val entry = session.entries[openIndex]
+        LedgerEntrySheet(
+            index = openIndex,
+            entry = entry,
+            duplicated = entry.rawValue in dupRaws,
+            onDelete = {
+                openId = null
+                onDelete(entry.id)
+            },
+            onDismiss = { openId = null },
+        )
+    }
+}
+
+/** One read of a ledger in full, and the only place to take it out. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LedgerEntrySheet(
     index: Int,
     entry: LedgerEntry,
     duplicated: Boolean,
-    onDelete: (() -> Unit)?,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    var confirmDelete by remember(entry.id) { mutableStateOf(false) }
-    val summaryText = CodeClassifier.summary(entry.rawValue, entry.kind)
-    val rawLine = CodeClassifier.maskedForDisplay(entry.rawValue).replace("\n", " ").trim()
-    val showRawLine = rawLine.isNotEmpty() &&
-        !CodeClassifier.rawLineRedundant(entry.rawValue, entry.kind, summaryText)
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        LedgerEntryContent(index, entry, duplicated, onDelete)
+    }
+}
+
+@Composable
+internal fun LedgerEntryContent(
+    index: Int,
+    entry: LedgerEntry,
+    duplicated: Boolean,
+    onDelete: () -> Unit,
+) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = QrSpacing.gutter).padding(bottom = QrSpacing.xl),
     ) {
-        Box(
-            modifier = Modifier.size(28.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(QrSpacing.sm),
         ) {
+            NumberBadge(index + 1)
+            TypeChip(entry.kind)
+            if (duplicated) DuplicateChip()
+            RowNote(ledgerTime(entry.scannedAt))
+        }
+        Spacer(Modifier.height(QrSpacing.md))
+        val title = RowText.title(entry.rawValue, entry.kind)
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+        val whole = CodeClassifier.maskedForDisplay(entry.rawValue).trim()
+        if (whole != title) {
+            Spacer(Modifier.height(QrSpacing.sm))
             Text(
-                "${index + 1}",
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
+                whole,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.size(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TypeChip(entry.kind)
-                if (duplicated) DuplicateChip()
-            }
-            Text(summaryText, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-            if (showRawLine) {
-                Text(
-                    rawLine.take(60),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        }
-        Text(
-            ledgerTime(entry.scannedAt),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (onDelete != null) {
-            IconButton(onClick = { confirmDelete = true }) {
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = "この行を削除",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        Spacer(Modifier.height(QrSpacing.xl))
+        TextButton(onClick = { confirmDelete = true }) {
+            Text("この行を削除", color = MaterialTheme.colorScheme.error)
         }
     }
-    // The cross sits where a thumb scrolls the list, and a lost row changes
-    // the count without a trace.
-    if (confirmDelete && onDelete != null) {
+    if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("この行を削除しますか") },
-            text = { Text("${index + 1}番「$summaryText」を台帳から消します。元に戻せません。") },
+            text = { Text("元に戻せません。") },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDelete()
-                }) { Text("削除") }
+                TextButton(onClick = onDelete) {
+                    Text("削除", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) { Text("やめる") }
             },
         )
     }
-    // The chip uses the session-wide duplicated set, so the FIRST
-    // occurrence is marked too — at a reception desk both rows are
-    // "the duplicate pair", not just the second one. (The CSV marks
-    // only 2nd-and-later rows; see LedgerCsv.)
 }
 
 /** The 重複 marker, in the warning role colours so it reads as one. */
@@ -209,11 +231,18 @@ fun DuplicateChip() {
     val (bg, fg) = warningColors(strong = false)
     Box(
         modifier = Modifier.clip(MaterialTheme.shapes.small).background(bg)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text("重複", style = MaterialTheme.typography.labelMedium, color = fg)
     }
 }
+
+/** The bar is part of the page, not a band of its own colour. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun barColors() = TopAppBarDefaults.topAppBarColors(
+    containerColor = MaterialTheme.colorScheme.background,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -225,6 +254,7 @@ fun LedgerListView(
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("台帳") },
+            colors = barColors(),
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
@@ -255,19 +285,43 @@ fun LedgerDetailView(
     onDeleteSession: (LedgerSession) -> Unit,
 ) {
     val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
-    val dupRaws = remember(session.entries) { session.duplicateRaws() }
     val countLabel = remember(session.entries) { session.countLabel() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(session.name, maxLines = 1) },
+            title = { Text(session.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
                 }
             },
+            actions = {
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "台帳の操作")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("名前を変える") },
+                            onClick = {
+                                menuOpen = false
+                                renameOpen = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("台帳を削除", color = MaterialTheme.colorScheme.error) },
+                            onClick = {
+                                menuOpen = false
+                                deleteOpen = true
+                            },
+                        )
+                    }
+                }
+            },
+            colors = barColors(),
         )
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Text(
@@ -287,53 +341,35 @@ fun LedgerDetailView(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
+            // FR-EXPORT-02: the CSV leaves only through the user's own
+            // share-sheet choice — the app itself sends nothing.
             if (session.isOpen) {
                 PrimaryActionButton("この台帳で続ける") { onResume(session) }
                 Spacer(Modifier.height(8.dp))
-                SecondaryActionButton(
-                    "台帳を終了する",
-                    onClick = { onEnd(session) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            // FR-EXPORT-02: the CSV leaves only through the user's own
-            // share-sheet choice — the app itself sends nothing.
-            SecondaryActionButton(
-                "CSVで書き出す",
-                onClick = { shareLedgerCsv(context, session) },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = session.entries.isNotEmpty(),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryActionButton(
-                    "名前を変える",
-                    onClick = { renameOpen = true },
-                    modifier = Modifier.weight(1f),
-                )
-                SecondaryActionButton(
-                    "台帳を削除",
-                    onClick = { deleteOpen = true },
-                    modifier = Modifier.weight(1f),
-                    danger = true,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryActionButton(
+                        "終了する",
+                        onClick = { onEnd(session) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecondaryActionButton(
+                        "CSVで書き出す",
+                        onClick = { shareLedgerCsv(context, session) },
+                        modifier = Modifier.weight(1f),
+                        enabled = session.entries.isNotEmpty(),
+                    )
+                }
+            } else {
+                PrimaryActionButton("CSVで書き出す", enabled = session.entries.isNotEmpty()) {
+                    shareLedgerCsv(context, session)
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
         if (session.entries.isEmpty()) {
             EmptyGuide("この台帳にはまだ何も読んでいません")
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                itemsIndexed(session.entries, key = { _, e -> e.id }) { index, e ->
-                    LedgerRow(
-                        index = index,
-                        entry = e,
-                        duplicated = e.rawValue in dupRaws,
-                        onDelete = { onDeleteEntry(session, e.id) },
-                    )
-                }
-            }
+            LedgerRows(session, newestFirst = false, onDelete = { onDeleteEntry(session, it) })
         }
     }
 
@@ -347,6 +383,7 @@ fun LedgerDetailView(
                     value = draft,
                     onValueChange = { draft = it },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().semantics {
                         contentDescription = "台帳の名前"
                     },
