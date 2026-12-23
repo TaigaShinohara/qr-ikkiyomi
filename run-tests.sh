@@ -50,7 +50,7 @@ export GRADLE_OPTS="-Xmx768m -Dfile.encoding=UTF-8 -Djava.net.preferIPv4Stack=tr
   ~/workspace/tools/gradle-8.9/bin/gradle --offline \
   :app:assembleDebug :app:compileDebugUnitTestKotlin \
   :app:bundleDebugClassesToRuntimeJar :app:writeTestRuntimeClasspath \
-  -Dorg.gradle.daemon=false -Dkotlin.daemon.enabled=false --max-workers=1
+  -Dorg.gradle.jvmargs=-Xmx768m -Dorg.gradle.daemon=false -Dkotlin.daemon.enabled=false --max-workers=1
 
 # Robolectric needs its android-all runtime jar. In this VM Java cannot
 # download it (egress proxy), so seed Robolectric's offline dependency

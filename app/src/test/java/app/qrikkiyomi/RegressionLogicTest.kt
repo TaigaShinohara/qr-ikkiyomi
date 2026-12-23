@@ -37,8 +37,18 @@ class RegressionLogicTest {
         // The camera loses it for a few frames: not a new read.
         assertEquals(emptyList<String>(), t.onFrame(emptyMap(), 200))
         assertEquals(emptyList<String>(), t.onFrame(mapOf("A" to 1), 900))
-        assertEquals(emptyList<String>(), t.onFrame(emptyMap(), 1000))
+        for (at in 1000L..1900L step 100) assertEquals(emptyList<String>(), t.onFrame(emptyMap(), at))
         assertEquals(listOf("A"), t.onFrame(mapOf("A" to 1), 2000))
+    }
+
+    @Test
+    fun timeAwayFromTheCameraIsNotAnAbsence() {
+        val t = LedgerReadTracker(absenceMs = 1000)
+        t.onFrame(mapOf("A" to 1), 0)
+        // Another tab for a minute, then the item is still on the desk.
+        assertEquals(emptyList<String>(), t.onFrame(mapOf("A" to 1), 60_000))
+        t.onFrame(emptyMap(), 60_100)
+        assertEquals(emptyList<String>(), t.onFrame(mapOf("A" to 1), 120_000))
     }
 
     @Test

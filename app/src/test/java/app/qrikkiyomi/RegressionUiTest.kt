@@ -138,6 +138,7 @@ class RegressionUiTest {
         assertTrue(before.flush())
 
         val after = AppModel(app)
+        assertTrue(Store(context).loadLedgers().single().isOpen)
         after.restoreUi(saved)
         assertEquals(1, after.tab)
         assertEquals("https://example.com/draft", after.createState.fields["url"])
@@ -298,5 +299,36 @@ class RegressionUiTest {
         assertTrue(m.applyImport(Backup(listOf(scanned("n", "new")), listOf(ledger("l", "1")))))
         assertEquals(listOf("l"), m.ledgers.map { it.id })
         assertFalse(m.scanState.continuousMode)
+    }
+
+    @Test
+    fun aSecondWindowNeverOverwritesTheFirst() {
+        val app = context as android.app.Application
+        val first = AppModel(app)
+        val second = AppModel(app)
+        second.saveScanned(scanned("a", "from the share sheet"))
+        first.saveScanned(scanned("b", "from the camera"))
+        assertTrue(first.flush())
+        assertEquals(setOf("a", "b"), Store(context).load().map { it.id }.toSet())
+    }
+
+    @Test
+    fun reeditingAfterAnImportOpensTheRestoredEntry() {
+        fun created(url: String) = Entry(
+            id = "x", origin = Origin.CREATED, rawValue = url, formatName = "QR_CODE",
+            kind = CodeKind.URL, createType = CreateType.URL, fields = mapOf("url" to url),
+        )
+        val m = AppModel(context as android.app.Application)
+        m.saveCreated(created("https://example.com/now"))
+        m.requestDraft(PendingDraft.EditDraft(m.entries.single()))
+        m.applyImport(Backup(listOf(created("https://example.com/restored")), null))
+        assertNull(m.createState.editingId)
+        m.createState.reset()
+        assertTrue(m.requestDraft(PendingDraft.EditDraft(m.entries.single())))
+        assertEquals("https://example.com/restored", m.createState.fields["url"])
+        // Emptied by hand, then edited again: not an empty form.
+        m.createState.fields["url"] = ""
+        assertTrue(m.requestDraft(PendingDraft.EditDraft(m.entries.single())))
+        assertEquals("https://example.com/restored", m.createState.fields["url"])
     }
 }

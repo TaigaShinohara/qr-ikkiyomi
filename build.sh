@@ -24,4 +24,4 @@ fi
 exec ~/workspace/tools/with-build-lock.sh \
   ~/workspace/tools/gradle-8.9/bin/gradle "$@" \
   -Pqr.minify=false \
-  -Dorg.gradle.daemon=false -Dkotlin.daemon.enabled=false --max-workers=1
+  -Dorg.gradle.jvmargs=-Xmx768m -Dorg.gradle.daemon=false -Dkotlin.daemon.enabled=false --max-workers=1

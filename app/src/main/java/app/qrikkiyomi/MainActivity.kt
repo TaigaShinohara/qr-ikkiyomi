@@ -279,7 +279,7 @@ class MainActivity : ComponentActivity() {
                                     store.autoDeleteDays = v
                                 },
                                 onExportBackup = { exportLauncher.launch("qr-ikkiyomi-backup.json") },
-                                onImportBackup = { 
+                                onImportBackup = {
                                     // Many file apps do not know .json by its
                                     // type; the content is checked instead.
                                     importLauncher.launch("*/*")

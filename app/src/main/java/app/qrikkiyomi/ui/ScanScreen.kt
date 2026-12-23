@@ -97,6 +97,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -557,6 +558,11 @@ fun ScanScreen(
     val ledgerOpen by rememberUpdatedState(state.ledgerView != LedgerView.HIDDEN)
     var camera by remember { mutableStateOf<Camera?>(null) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    // The preview before it makes room for the result list. In normal mode
+    // it decides which codes count as visible: judged by the shrunken
+    // preview, a code near the edge would be dropped the moment it is
+    // found, the preview would grow back, find it again, and so on.
+    var fullViewSize by remember { mutableStateOf(IntSize.Zero) }
     // R2-7 / P2-9: camera start is a visible state, and a failed start is
     // a recoverable one — not a silent black rectangle.
     var cameraBound by remember { mutableStateOf(false) }
@@ -1024,7 +1030,11 @@ fun ScanScreen(
             modifier = Modifier.fillMaxWidth()
                 .weight(if (wideList) 2f else 1f)
                 .background(Color.Black)
-                .onSizeChanged { viewSize = it },
+                .clipToBounds()
+                .onSizeChanged {
+                    viewSize = it
+                    if (!wideList || it.width != fullViewSize.width) fullViewSize = it
+                },
         ) {
             if (imageModeActive) {
                 // ---- R2-1: image mode — the still image and its pins ----
@@ -1129,8 +1139,10 @@ fun ScanScreen(
                                                 analyzeProxy(
                                                     scanner, proxy,
                                                     visible = { x, y, w, h ->
+                                                        val area =
+                                                            if (state.continuousMode) viewSize else fullViewSize
                                                         VisibleFrame.contains(
-                                                            x, y, w, h, viewSize.width, viewSize.height,
+                                                            x, y, w, h, area.width, area.height,
                                                         )
                                                     },
                                                 ) { list ->

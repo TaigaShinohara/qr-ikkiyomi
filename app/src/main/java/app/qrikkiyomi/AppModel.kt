@@ -4,21 +4,17 @@ import android.app.Application
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import app.qrikkiyomi.core.Backup
 import app.qrikkiyomi.core.CreateType
 import app.qrikkiyomi.core.Entry
-import app.qrikkiyomi.core.LatestWriter
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.Origin
-import app.qrikkiyomi.core.Store
 import app.qrikkiyomi.core.defaultLedgerName
-import app.qrikkiyomi.core.pruneAgedScans
 import app.qrikkiyomi.core.withScan
 import app.qrikkiyomi.ui.CreateState
 import app.qrikkiyomi.ui.LedgerView
@@ -46,7 +42,8 @@ sealed interface PendingDraft {
  */
 class AppModel(app: Application) : AndroidViewModel(app) {
 
-    val store = Store(app)
+    private val data = LibraryData.of(app)
+    val store get() = data.store
 
     var tab by mutableStateOf(0)
     var sharedImageUri by mutableStateOf<Uri?>(null)
@@ -58,51 +55,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val scanState = ScanState()
     val createState = CreateState()
 
-    val entries = mutableStateListOf<Entry>()
-    val ledgers = mutableStateListOf<LedgerSession>()
-
-    // Every read is saved, and at a busy desk reads come several times a
-    // second, so the writing happens off the main thread. [flush] makes
-    // sure it is finished before the app may be stopped.
-    private val libraryWriter = LatestWriter("save-library")
-    private val ledgerWriter = LatestWriter("save-ledgers")
-    private var libraryFailed by mutableStateOf(false)
-    private var ledgersFailed by mutableStateOf(false)
-
-    /** True while what is on screen has not reached the disk. */
-    val saveFailed: Boolean get() = libraryFailed || ledgersFailed
-
-    /** True until the user has been told that stored data was unreadable. */
-    var loadProblem by mutableStateOf(false)
+    val entries get() = data.entries
+    val ledgers get() = data.ledgers
+    val saveFailed: Boolean get() = data.saveFailed
+    var loadProblem: Boolean
+        get() = data.loadProblem
+        set(value) { data.loadProblem = value }
 
     init {
-        val loaded = store.load()
-        // FR-LIB-02 / UX-13-3: prune aged scan history once at startup when
-        // the user enabled auto-deletion. R2-11: favourites are exempt.
-        val kept = pruneAgedScans(loaded, store.autoDeleteDays, System.currentTimeMillis())
-        entries.addAll(kept)
-        ledgers.addAll(store.loadLedgers())
-        loadProblem = store.loadProblem
-        if (kept.size != loaded.size) persistLibrary()
+        data.pruneAged()
     }
 
-    // ---- Saving ----
+    private fun persistLibrary() = data.persistLibrary()
 
-    private fun persistLibrary() {
-        val snapshot = entries.toList()
-        libraryWriter.submit { libraryFailed = !store.saveAll(snapshot) }
-    }
-
-    private fun persistLedgers() {
-        val snapshot = ledgers.toList()
-        ledgerWriter.submit { ledgersFailed = !store.saveLedgers(snapshot) }
-    }
+    private fun persistLedgers() = data.persistLedgers()
 
     /** Waits for the saves in progress; true when all of them succeeded. */
-    fun flush(): Boolean {
-        val done = libraryWriter.flush() and ledgerWriter.flush()
-        return done && !saveFailed
-    }
+    fun flush(): Boolean = data.flush()
 
     fun retrySave() {
         persistLibrary()
@@ -223,6 +192,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         entries.clear()
         entries.addAll(backup.entries)
         persistLibrary()
+        // The open form belongs to the replaced data: its input stays, but
+        // saving it makes a new entry instead of overwriting a restored one.
+        createState.editingId = null
+        createState.lastSavedKey = null
         if (backup.ledgers != null) {
             ledgers.clear()
             ledgers.addAll(backup.ledgers)
@@ -234,6 +207,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---- Create form drafts ----
+
+    private fun hasUnsavedInput(): Boolean = createState.fields.values.any { it.isNotBlank() } &&
+        createState.lastSavedKey != createFormKey(
+            createState.type, createState.fields.toMap(), createState.ecLabel,
+            createState.pngSize, createState.margin,
+        )
 
     /** Applies a draft to the create form, replacing what is there. */
     fun applyDraft(draft: PendingDraft) {
@@ -279,7 +258,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (draft.entry.createType == null) return false
             // Re-editing the entry already open in the form keeps the
             // changes made there so far.
-            if (draft.entry.id == createState.editingId) return true
+            // Without changes the stored entry is what counts.
+            if (draft.entry.id == createState.editingId) {
+                if (!hasUnsavedInput()) applyDraft(draft)
+                return true
+            }
         }
         if (!createState.hasContent()) {
             applyDraft(draft)
