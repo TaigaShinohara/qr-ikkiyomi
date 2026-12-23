@@ -44,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -150,12 +152,22 @@ fun MiniChip(text: String) {
  * Catalog: WarningBanner — only present when there is something to warn
  * about. Colours come from the QrRoleColors tokens (Theme.kt), chosen per
  * light/dark so the banner does not glow against a dark surface.
+ * [announce] is for warnings that appear while the user is busy elsewhere:
+ * a screen reader then speaks them without being asked.
  */
 @Composable
-fun WarningBanner(text: String, strong: Boolean = false) {
+fun WarningBanner(text: String, strong: Boolean = false, announce: Boolean = false) {
     val (bg, fg) = warningColors(strong)
     Box(
-        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(bg)
+        modifier = Modifier.fillMaxWidth()
+            .then(
+                if (announce) {
+                    Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+                } else {
+                    Modifier
+                }
+            )
+            .clip(MaterialTheme.shapes.medium).background(bg)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(text, color = fg, style = MaterialTheme.typography.bodyMedium)
@@ -215,6 +227,22 @@ fun QrPreview(
             Text("QRを生成できませんでした", color = Color.Black)
         }
     }
+}
+
+/**
+ * v0.6.0: under a QR drawn from a code that was not a QR. Without it, a
+ * product barcode's page looks as if the QR were what is on the package.
+ */
+@Composable
+fun ReencodedNote(formatName: String) {
+    if (formatName == "QR_CODE") return
+    Text(
+        "元のコードは${friendlyFormatName(formatName)}です。内容をQRにして表示しています。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+    )
 }
 
 /** Catalog: HistoryRow — one library entry in the 宝箱 list. */

@@ -79,6 +79,7 @@ fun LibraryScreen(
     onGoScan: () -> Unit,
 ) {
     val context = LocalContext.current
+    val savePng = rememberPngSaver()
     var query by remember { mutableStateOf("") }
     var folderFilter by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Entry?>(null) }
@@ -236,8 +237,7 @@ fun LibraryScreen(
                             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                         ) {
                             SecondaryActionButton("PNGを保存", onClick = {
-                                saveQrPngAsync(
-                                    context,
+                                savePng(
                                     sel.rawValue,
                                     sel.pngSize ?: 1024,
                                     app.qrikkiyomi.core.QrFactory.errorCorrectionLevel(sel.ecLevel),
@@ -270,7 +270,12 @@ fun LibraryScreen(
                         // and the ResultContent directly below says
                         // what the code holds. The preview keeps its
                         // "QRコード" contentDescription.
-                        QrPreview(payload = sel.rawValue, modifier = Modifier.fillMaxWidth(), sizeDp = 140)
+                        // A payload too long for a QR has no picture to show;
+                        // the content below is still all there.
+                        if (remember(sel.rawValue) { app.qrikkiyomi.core.QrFactory.canEncode(sel.rawValue) }) {
+                            QrPreview(payload = sel.rawValue, modifier = Modifier.fillMaxWidth(), sizeDp = 140)
+                            ReencodedNote(sel.formatName)
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     ResultContent(

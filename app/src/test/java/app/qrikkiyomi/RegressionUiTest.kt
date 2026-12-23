@@ -1,0 +1,302 @@
+package app.qrikkiyomi
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import app.qrikkiyomi.core.Backup
+import app.qrikkiyomi.core.CodeKind
+import app.qrikkiyomi.core.CreateType
+import app.qrikkiyomi.core.Entry
+import app.qrikkiyomi.core.LedgerEntry
+import app.qrikkiyomi.core.LedgerSession
+import app.qrikkiyomi.core.Origin
+import app.qrikkiyomi.core.Store
+import app.qrikkiyomi.core.pruneAgedScans
+import app.qrikkiyomi.ui.LedgerView
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** v0.6.0: defects of v0.5.4 that need the real Activity, or real files. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-night", application = QrTestApplication::class)
+class RegressionUiTest {
+
+    @get:Rule
+    val rule = createEmptyComposeRule()
+
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+
+    private fun waitFor(text: String) {
+        try {
+            rule.waitUntil(10_000) {
+                rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (e: ComposeTimeoutException) {
+            val shown = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                .fetchSemanticsNodes().map { it.config[SemanticsProperties.Text] }
+            throw AssertionError("「$text」がない。画面: $shown", e)
+        }
+    }
+
+    /** Acts like a user: waits for the thing, taps it, lets it settle. */
+    private fun tap(text: String, scroll: Boolean = false) {
+        waitFor(text)
+        val node = rule.onNodeWithText(text)
+        if (scroll) node.performScrollTo()
+        node.performClick()
+        rule.waitForIdle()
+    }
+
+    private fun model(scenario: ActivityScenario<MainActivity>): AppModel {
+        lateinit var m: AppModel
+        scenario.onActivity { m = ViewModelProvider(it)[AppModel::class.java] }
+        return m
+    }
+
+    private fun scanned(id: String, raw: String, at: Long = System.currentTimeMillis()) = Entry(
+        id = id, origin = Origin.SCANNED, rawValue = raw, formatName = "QR_CODE",
+        kind = CodeKind.TEXT, createdAt = at,
+    )
+
+    private fun ledger(id: String, vararg raws: String) = LedgerSession(
+        id = id, name = "受付", startedAt = 1L,
+        entries = raws.map { LedgerEntry(rawValue = it, formatName = "QR_CODE", kind = CodeKind.TEXT) },
+    )
+
+    @Test
+    fun reeditingKeepsMemoFolderAndFavorite() {
+        Store(context).saveAll(
+            listOf(
+                Entry(
+                    id = "a", origin = Origin.CREATED, rawValue = "https://example.com/1",
+                    formatName = "QR_CODE", kind = CodeKind.URL, createType = CreateType.URL,
+                    fields = mapOf("url" to "https://example.com/1"),
+                    favorite = true, folder = "仕事", memo = "大事なメモ",
+                )
+            )
+        )
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("宝箱")
+            tap("example.com")
+            tap("再編集", scroll = true)
+            rule.onNode(hasSetTextAction()).performTextReplacement("https://example.com/2")
+            tap("変更を保存", scroll = true)
+            rule.waitForIdle()
+            val e = Store(context).load().single()
+            assertEquals("https://example.com/2", e.rawValue)
+            assertEquals("大事なメモ", e.memo)
+            assertEquals("仕事", e.folder)
+            assertTrue(e.favorite)
+        }
+    }
+
+    @Test
+    fun rebuildingTheScreenKeepsDraftAndTab() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            tap("作る")
+            rule.onNode(hasSetTextAction()).performTextInput("https://example.com/draft")
+            scenario.recreate()
+            rule.waitForIdle()
+            waitFor("https://example.com/draft")
+        }
+    }
+
+    @Test
+    fun workInProgressSurvivesTheEndOfTheProcess() {
+        val app = context as android.app.Application
+        val before = AppModel(app)
+        before.tab = 1
+        before.createState.fields["url"] = "https://example.com/draft"
+        val id = before.startLedger()
+        before.scanState.enterContinuousMode(id)
+        val saved = before.saveUi()
+        assertTrue(before.flush())
+
+        val after = AppModel(app)
+        after.restoreUi(saved)
+        assertEquals(1, after.tab)
+        assertEquals("https://example.com/draft", after.createState.fields["url"])
+        assertTrue(after.scanState.continuousMode)
+        assertEquals(id, after.scanState.activeSessionId)
+    }
+
+    @Test
+    fun rebuildingTheScreenDoesNotRepeatAShare() {
+        val share = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "共有した文")
+        ActivityScenario.launch<MainActivity>(share).use { scenario ->
+            assertEquals("共有した文", model(scenario).createState.fields["text"])
+            model(scenario).createState.fields["text"] = "書き直した文"
+            scenario.recreate()
+            assertEquals("書き直した文", model(scenario).createState.fields["text"])
+            assertNull(model(scenario).pendingDraft)
+        }
+    }
+
+    @Test
+    fun aSharedImageStepsOutOfTheLedgerWithoutEndingIt() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            lateinit var id: String
+            scenario.onActivity {
+                id = m.startLedger()
+                m.scanState.enterContinuousMode(id)
+            }
+            scenario.onActivity {
+                val launched = it.intent
+                it.intentForTest(
+                    Intent(Intent.ACTION_SEND).setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://nowhere/x.png"))
+                )
+                // ActivityScenario recognises its Activity by the intent.
+                it.intent = launched
+            }
+            assertFalse(m.scanState.continuousMode)
+            assertTrue(m.ledgers.single { it.id == id }.isOpen)
+        }
+    }
+
+    private fun MainActivity.intentForTest(intent: Intent) =
+        MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java)
+            .apply { isAccessible = true }.invoke(this, intent)
+
+    @Test
+    fun backLeavesTheLedgerListNotTheApp() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            tap("台帳（0）")
+            assertEquals(LedgerView.LIST, model(scenario).scanState.ledgerView)
+            scenario.onActivity {
+                it.onBackPressedDispatcher.onBackPressed()
+                assertFalse(it.isFinishing)
+            }
+            assertEquals(LedgerView.HIDDEN, model(scenario).scanState.ledgerView)
+        }
+    }
+
+    @Test
+    fun backDuringContinuousScanAsksBeforeEnding() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity { m.scanState.enterContinuousMode(m.startLedger()) }
+            rule.waitForIdle()
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            waitFor("連続スキャンを終了しますか")
+            assertTrue(m.scanState.continuousMode)
+            tap("続ける")
+            assertTrue(m.scanState.continuousMode)
+        }
+    }
+
+    @Test
+    @Config(sdk = [26])
+    fun settingsOpenOnTheOldestSupportedAndroid() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tap("設定")
+            waitFor("バックアップを書き出す")
+        }
+    }
+
+    // ---- Backup and files ----
+
+    @Test
+    fun backupCarriesTheLedgers() {
+        val store = Store(context)
+        val parsed = store.parseBackup(
+            store.backupJson(listOf(scanned("a", "x")), listOf(ledger("l", "1", "2")))
+        )!!
+        assertEquals(listOf("a"), parsed.entries.map { it.id })
+        assertEquals(listOf("1", "2"), parsed.ledgers!!.single().entries.map { it.rawValue })
+    }
+
+    @Test
+    fun anOldBackupIsReadableAndLeavesTheLedgersAlone() {
+        val store = Store(context)
+        val old = """[{"id":"a","origin":"SCANNED","rawValue":"x","formatName":"QR_CODE","kind":"TEXT","createdAt":5}]"""
+        val parsed = store.parseBackup(old)!!
+        assertNull(parsed.ledgers)
+        val m = AppModel(context as android.app.Application)
+        m.startLedger()
+        assertTrue(m.applyImport(parsed))
+        assertEquals(1, m.ledgers.size)
+        assertEquals(1, Store(context).loadLedgers().size)
+        assertEquals("x", Store(context).load().single().rawValue)
+    }
+
+    @Test
+    fun otherJsonFilesAreRefused() {
+        val store = Store(context)
+        listOf("{}", "[1]", "[{\"a\":1}]", "{\"entries\":[],\"ledgers\":[]}", "こんにちは", "")
+            .forEach { assertNull(it, store.parseBackup(it)) }
+        assertNotNull(store.parseBackup("[]"))
+    }
+
+    @Test
+    fun aFailedSaveIsReportedAndCanBeRetried() {
+        val m = AppModel(context as android.app.Application)
+        // A directory where the temporary file belongs makes the write fail.
+        val blocker = File(context.filesDir, "library.json.tmp").apply { mkdirs() }
+        assertFalse(m.saveCreated(scanned("a", "x")))
+        assertTrue(m.saveFailed)
+        blocker.deleteRecursively()
+        m.retrySave()
+        assertTrue(m.flush())
+        assertEquals("x", Store(context).load().single().rawValue)
+    }
+
+    @Test
+    fun unreadableDataIsKeptAsideAndReported() {
+        File(context.filesDir, "library.json").writeText("[{\"broken")
+        val m = AppModel(context as android.app.Application)
+        assertTrue(m.loadProblem)
+        assertEquals("[{\"broken", File(context.filesDir, "library.json.corrupt").readText())
+    }
+
+    @Test
+    fun aCodeReadAgainIsNotDeletedAsOld() {
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        Store(context).saveAll(listOf(scanned("a", "x", at = now - 40 * day)))
+        val m = AppModel(context as android.app.Application)
+        assertFalse(m.saveScanned(scanned("b", "x")))
+        val kept = m.entries.single()
+        assertEquals("a", kept.id)
+        assertEquals(1, pruneAgedScans(m.entries.toList(), 30, now).size)
+        assertEquals(0, pruneAgedScans(listOf(kept.copy(lastReadAt = null)), 30, now).size)
+    }
+
+    @Test
+    fun importReplacesBothWhenTheBackupHasBoth() {
+        val m = AppModel(context as android.app.Application)
+        val running = m.startLedger()
+        m.scanState.enterContinuousMode(running)
+        assertTrue(m.applyImport(Backup(listOf(scanned("n", "new")), listOf(ledger("l", "1")))))
+        assertEquals(listOf("l"), m.ledgers.map { it.id })
+        assertFalse(m.scanState.continuousMode)
+    }
+}

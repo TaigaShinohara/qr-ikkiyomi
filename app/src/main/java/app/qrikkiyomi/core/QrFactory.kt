@@ -220,10 +220,10 @@ object QrFactory {
             )
             val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
             val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            for (x in 0 until sizePx) {
-                for (y in 0 until sizePx) {
-                    bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
-                }
+            val row = IntArray(sizePx)
+            for (y in 0 until sizePx) {
+                for (x in 0 until sizePx) row[x] = if (matrix[x, y]) Color.BLACK else Color.WHITE
+                bmp.setPixels(row, 0, sizePx, 0, y, sizePx, 1)
             }
             bmp
         } catch (e: Exception) {
@@ -238,8 +238,12 @@ object QrFactory {
         return fmt.format(Date())
     }
 
-    /** Parses an iCalendar date-time ("20261120T103000" / "...Z") to epoch millis. */
-    fun parseIcalDateTime(v: String): Long? {
+    /**
+     * Parses an iCalendar date-time ("20261120T103000" / "...Z") to epoch
+     * millis. [zone] is the value's TZID when it has one; without it the
+     * time is the device's local time ("...Z" is always UTC).
+     */
+    fun parseIcalDateTime(v: String, zone: TimeZone? = null): Long? {
         val t = v.trim()
         // B-09: strict parsing — non-lenient and the whole string must be
         // consumed, so a month-13 value or trailing garbage is rejected
@@ -247,7 +251,11 @@ object QrFactory {
         fun parseStrict(pattern: String, utc: Boolean): Long? = try {
             val fmt = SimpleDateFormat(pattern, Locale.US)
             fmt.isLenient = false
-            if (utc) fmt.timeZone = TimeZone.getTimeZone("UTC")
+            if (utc) {
+                fmt.timeZone = TimeZone.getTimeZone("UTC")
+            } else if (zone != null) {
+                fmt.timeZone = zone
+            }
             val pos = java.text.ParsePosition(0)
             val date = fmt.parse(t, pos)
             if (date != null && pos.index == t.length) date.time else null

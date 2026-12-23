@@ -10,9 +10,8 @@
 # over loopback TCP, which this VM intercepts (see AGENTS.md "Android
 # build in this VM"). So the tests are compiled by Gradle and then run
 # by driving JUnitCore directly on the classpath AGP assembled
-# (:app:writeTestRuntimeClasspath). On a normal machine
-# `gradle :app:testDebugUnitTest` works too — pass the same
-# roborazzi.test.record / roborazzi.test.verify system property.
+# (:app:writeTestRuntimeClasspath). On a normal machine, and in CI,
+# this script runs `./gradlew :app:testDebugUnitTest` instead.
 #
 # In this VM the compile step resolves dependencies --offline against
 # the local mirror's disk cache as file repositories (QR_FILE_MIRROR=1,
@@ -27,6 +26,12 @@ case "$MODE" in
   record) ROBORAZZI_PROP="-Droborazzi.test.record=true" ;;
   *) echo "usage: $0 [verify|record]" >&2; exit 2 ;;
 esac
+
+if [ ! -d ~/workspace/tools/gradle-8.9 ]; then
+  # --rerun: the goldens are not inputs Gradle knows about, so an
+  # "up to date" answer would not mean they were compared.
+  exec ./gradlew :app:testDebugUnitTest --rerun "$ROBORAZZI_PROP"
+fi
 
 export QR_FILE_MIRROR=1
 export JAVA_HOME=~/workspace/tools/jdk21

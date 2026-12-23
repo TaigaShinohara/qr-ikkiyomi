@@ -35,6 +35,9 @@ golden は `app/src/test/screenshots/`。
 | `library_entries.png` | 宝箱：作成1件＋読取2件（お気に入り・フォルダ・メモあり） |
 | `settings.png` | 設定：初期値＋保存3件（v0.5.0 で「連続スキャンで重複を警告」が加わった） |
 | `result_short_url.png` | 結果シート：短縮 URL（ホスト確認＋警告バナー） |
+| `result_barcode.png` | 結果シート：商品バーコード（QR は作り直したものだと添える、v0.6.0） |
+| `result_malformed_host.png` | 結果シート：表記のおかしいドメインへの強い警告（v0.6.0） |
+| `light_*.png` | 明るい配色の3画面（連続スキャン・作る・結果シート、v0.6.0） |
 
 - オンボーディングはこのアプリには無い（初回ヒントはカメラ許可後の
   スキャン画面上に1行出るだけ）。代替として、初回起動で必ず出る
@@ -70,6 +73,17 @@ golden は `app/src/test/screenshots/`。
   を通すこと。これが今後の標準手順。
 - golden を撮り直したら、画像を実際に開いて崩れ・はみ出しが無いか
   目視してから verify が通ることを確認する（撮りっぱなしで通さない）。
+
+- 通常の Mac／Linux では `./run-tests.sh` が `./gradlew` を使う。作者の
+  VM では従来の手順になる（以下）。golden は Linux で撮ったものが
+  Mac でも一致する（v0.6.0 で確認）。
+- `./gradlew :app:lintDebug` で、対応する最も古い Android に無い API の
+  使用を検出する。v0.5.4 では Android 8 の設定画面が落ちる不具合が
+  これで見つかる状態だった。
+- `./smoke-test.sh <APK>` は、起動中のエミュレータで release APK を動かす。
+  カメラの接続、台帳、画像の読み取り、設定、配色変更後の下書きを確かめる。
+- 以上を GitHub Actions（`.github/workflows/check.yml`）が、PR と main への
+  変更で実行する。smoke は Android 8.0 と 16 で動かす。
 
 ### なぜ `gradle test` ではないか（この VM の事情）
 
@@ -125,6 +139,16 @@ golden は `app/src/test/screenshots/`。
   あわせて修飾子 `-night` でダーク配色に固定し golden を安定させる。
 
 ## 直近の実行結果
+
+2026-12-23 v0.6.0（厳しいレビューへの対応。詳細は
+`docs/STRICT_REVIEW_2026-12-23.md`）：
+
+- `./run-tests.sh`（verify）相当：**全141件合格**（従来105件＋回帰
+  テスト31件＋見本画像5件）。回帰テストのうち9件分は、v0.5.4 で
+  失敗することを先に確かめてある。golden は変更5枚と新規5枚を目視した。
+- lint・release ビルド・エミュレータでの動作は CI の結果を正とする。
+- 実カメラでの読み取り精度・発熱・ピンの一致は**実機未確認**
+  （確認する順は上の文書の末尾）。
 
 2026-12-14 v0.5.4（GAP_GAMMA：方針に合う不足分4件を実装。詳細は
 `docs/GAP_GAMMA_v1.md`）：

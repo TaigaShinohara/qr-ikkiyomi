@@ -1,8 +1,6 @@
 package app.qrikkiyomi.ui
 
 import android.content.Context
-import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,14 +44,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.LedgerCsv
 import app.qrikkiyomi.core.hasDefaultName
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.QrFactory
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,6 +68,7 @@ private fun ledgerTime(millis: Long): String =
 /** Catalog: LedgerSessionRow — one session in the ledger list. */
 @Composable
 fun LedgerSessionRow(session: LedgerSession, onClick: () -> Unit) {
+    val countLabel = remember(session.entries) { session.countLabel() }
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -96,9 +93,9 @@ fun LedgerSessionRow(session: LedgerSession, onClick: () -> Unit) {
                 // sub-line keeps only the count; renamed sessions keep
                 // the full "開始" segment.
                 if (session.hasDefaultName()) {
-                    "${session.entries.size}件"
+                    countLabel
                 } else {
-                    "${QrFactory.formatTimestamp(session.startedAt)} 開始 ・ ${session.entries.size}件"
+                    "${QrFactory.formatTimestamp(session.startedAt)} 開始 ・ $countLabel"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -130,6 +127,7 @@ fun LedgerRow(
     duplicated: Boolean,
     onDelete: (() -> Unit)?,
 ) {
+    var confirmDelete by remember(entry.id) { mutableStateOf(false) }
     val summaryText = CodeClassifier.summary(entry.rawValue, entry.kind)
     val rawLine = CodeClassifier.maskedForDisplay(entry.rawValue).replace("\n", " ").trim()
     val showRawLine = rawLine.isNotEmpty() &&
@@ -172,7 +170,7 @@ fun LedgerRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (onDelete != null) {
-            IconButton(onClick = onDelete) {
+            IconButton(onClick = { confirmDelete = true }) {
                 Icon(
                     Icons.Filled.Close,
                     contentDescription = "この行を削除",
@@ -180,6 +178,24 @@ fun LedgerRow(
                 )
             }
         }
+    }
+    // The cross sits where a thumb scrolls the list, and a lost row changes
+    // the count without a trace.
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("この行を削除しますか") },
+            text = { Text("${index + 1}番「$summaryText」を台帳から消します。元に戻せません。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) { Text("削除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("やめる") }
+            },
+        )
     }
     // The chip uses the session-wide duplicated set, so the FIRST
     // occurrence is marked too — at a reception desk both rows are
@@ -242,6 +258,7 @@ fun LedgerDetailView(
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     val dupRaws = remember(session.entries) { session.duplicateRaws() }
+    val countLabel = remember(session.entries) { session.countLabel() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -260,11 +277,11 @@ fun LedgerDetailView(
                 // the end / open state instead of repeating it.
                 if (session.hasDefaultName()) {
                     (session.endedAt?.let { "${QrFactory.formatTimestamp(it)} 終了" } ?: "未終了") +
-                        " ・ ${session.entries.size}件"
+                        " ・ $countLabel"
                 } else {
                     "${QrFactory.formatTimestamp(session.startedAt)} 開始" +
                         (session.endedAt?.let { " 〜 ${QrFactory.formatTimestamp(it)} 終了" } ?: " ・ 未終了") +
-                        " ・ ${session.entries.size}件"
+                        "\n$countLabel"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -370,26 +387,14 @@ fun LedgerDetailView(
 
 /**
  * Writes the session CSV into the share cache and hands it to the
- * system share sheet (the PngIO.sharePng pattern). The app has no
- * INTERNET permission; the file travels only through the app the
- * user picks here.
+ * system share sheet. The app has no INTERNET permission; the file
+ * travels only through the app the user picks here.
  */
 fun shareLedgerCsv(context: Context, session: LedgerSession) {
-    try {
-        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-        val file = File(dir, LedgerCsv.fileName(session))
-        file.writeText(LedgerCsv.build(session), Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(
-            context, context.packageName + ".fileprovider", file,
-        )
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, session.name)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "台帳CSVを共有"))
-    } catch (e: Exception) {
-        Toast.makeText(context, "共有に失敗しました", Toast.LENGTH_SHORT).show()
+    shareFileAsync(
+        context, LedgerCsv.fileName(session), "text/csv", "台帳CSVを共有", subject = session.name,
+    ) { out ->
+        out.write(LedgerCsv.build(session).toByteArray(Charsets.UTF_8))
+        true
     }
 }

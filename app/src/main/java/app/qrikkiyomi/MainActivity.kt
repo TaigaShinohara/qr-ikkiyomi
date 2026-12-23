@@ -6,12 +6,22 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
@@ -28,8 +38,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,150 +49,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import app.qrikkiyomi.core.CodeClassifier
-import app.qrikkiyomi.core.CreateType
-import app.qrikkiyomi.core.Entry
-import app.qrikkiyomi.core.LedgerAddOutcome
-import app.qrikkiyomi.core.LedgerEntry
-import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.Origin
-import app.qrikkiyomi.core.Store
-import app.qrikkiyomi.core.defaultLedgerName
-import app.qrikkiyomi.core.pruneAgedScans
-import app.qrikkiyomi.core.withScan
 import app.qrikkiyomi.ui.CreateScreen
-import app.qrikkiyomi.ui.CreateState
+import app.qrikkiyomi.ui.LedgerView
 import app.qrikkiyomi.ui.LibraryScreen
 import app.qrikkiyomi.ui.QrTheme
 import app.qrikkiyomi.ui.ScanScreen
-import app.qrikkiyomi.ui.ScanState
 import app.qrikkiyomi.ui.SettingsScreen
-import app.qrikkiyomi.ui.createFormKey
+import app.qrikkiyomi.ui.WarningBanner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * R2-6: something that wants to become the create form's content — a
- * shared text/place, a "QRにする" from a result, a re-edit from the
- * library. When the form already holds the user's own input, the draft
- * is not applied silently; it waits here for the user's choice.
- */
-private sealed interface PendingDraft {
-    data class TextDraft(val text: String) : PendingDraft
-    data class GeoDraft(val fields: Map<String, String>) : PendingDraft
-    data class EditDraft(val entry: Entry) : PendingDraft
-}
-
 class MainActivity : ComponentActivity() {
 
-    // Navigation/share state lives at activity level so that onNewIntent
-    // (UX-13-8: shares received while the app is already running) can drive
-    // the same Compose state as the initial intent.
-    private var tab by mutableStateOf(0)
-    private var sharedImageUri by mutableStateOf<Uri?>(null)
-    private var pendingDraft by mutableStateOf<PendingDraft?>(null)
-
-    // R2-6: both working states live as long as the activity does, so tab
-    // switches dispose only the screens' compositions (and their camera /
-    // executor resources), never the user's in-progress work.
-    private val scanState = ScanState()
-    private val createState = CreateState()
-
-    /** Applies a draft to the create form, replacing what is there. */
-    private fun applyDraft(draft: PendingDraft) {
-        when (draft) {
-            is PendingDraft.TextDraft -> {
-                createState.type = CreateType.TEXT
-                createState.fields.clear()
-                createState.fields["text"] = draft.text
-                createState.editingId = null
-                createState.lastSavedKey = null
-            }
-            is PendingDraft.GeoDraft -> {
-                createState.type = CreateType.GEO
-                createState.fields["lat"] = draft.fields["lat"] ?: ""
-                createState.fields["lng"] = draft.fields["lng"] ?: ""
-                createState.fields["query"] = draft.fields["query"] ?: ""
-                createState.editingId = null
-                createState.lastSavedKey = null
-            }
-            is PendingDraft.EditDraft -> {
-                val e = draft.entry
-                val t = e.createType ?: return
-                createState.type = t
-                createState.fields.clear()
-                createState.fields.putAll(e.fields)
-                createState.editingId = e.id
-                // P2-7: the drawing settings travel with the entry.
-                createState.ecLabel = e.ecLevel ?: "M"
-                createState.pngSize = e.pngSize ?: 1024
-                createState.margin = e.qrMargin ?: 2
-                createState.lastSavedKey = createFormKey(
-                    t, e.fields, createState.ecLabel, createState.pngSize, createState.margin,
-                )
-            }
-        }
-    }
-
-    /**
-     * Offers a draft to the create form. Applies it immediately (and
-     * returns true) when the form is empty; when the user has input of
-     * their own, the draft is parked in [pendingDraft] for the
-     * confirmation dialog instead of silently replacing it (R2-6).
-     */
-    private fun requestDraft(draft: PendingDraft): Boolean {
-        // B-22: an entry with no create type (hand-made backup) has
-        // nothing to re-edit; consume the request without a fuss.
-        if (draft is PendingDraft.EditDraft && draft.entry.createType == null) return false
-        // Re-editing the entry already open in the form is not a conflict.
-        if (draft is PendingDraft.EditDraft && draft.entry.id == createState.editingId) {
-            applyDraft(draft)
-            return true
-        }
-        return if (!createState.hasContent()) {
-            applyDraft(draft)
-            true
-        } else {
-            pendingDraft = draft
-            false
-        }
+    private val model: AppModel by viewModels {
+        viewModelFactory { initializer { AppModel(application) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Android 15+ draws every app behind the system bars; asking for
+        // it here gives older versions the same layout, and status-bar
+        // icons that match the light / dark theme.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        handleIntent(intent)
+        if (model.takeFirstUse()) {
+            val saved = savedInstanceState?.getBundle(STATE_KEY)
+            if (saved != null) model.restoreUi(saved) else handleIntent(intent)
+        }
         setContent {
             QrTheme {
                 val appContext = LocalContext.current
-                val store = remember { Store(applicationContext) }
-                val entries = remember {
-                    mutableStateListOf<Entry>().apply {
-                        val loaded = store.load()
-                        // FR-LIB-02 / UX-13-3: prune aged scan history once
-                        // at startup when the user enabled auto-deletion.
-                        // R2-11: favourites are exempt (pruneAgedScans).
-                        val kept = pruneAgedScans(loaded, store.autoDeleteDays, System.currentTimeMillis())
-                        addAll(kept)
-                        if (kept.size != loaded.size) store.saveAll(kept)
-                    }
-                }
-                // Phase 2 (v0.5.0): the ledger book. Sessions persist
-                // on EVERY change (each scan included) — an app that
-                // dies mid-shift must lose nothing, and an unfinished
-                // session simply waits in the list (§2.3 record).
-                val ledgers = remember {
-                    mutableStateListOf<LedgerSession>().apply { addAll(store.loadLedgers()) }
-                }
+                val store = model.store
+                val scanState = model.scanState
                 var warnDuplicate by remember { mutableStateOf(store.warnOnLedgerDuplicate) }
-
-                fun persistLedgers() { store.saveLedgers(ledgers.toList()) }
-                fun replaceLedger(session: LedgerSession) {
-                    val idx = ledgers.indexOfFirst { it.id == session.id }
-                    if (idx >= 0) ledgers[idx] = session
-                    persistLedgers()
-                }
-
                 var autoSave by remember { mutableStateOf(store.autoSaveHistory) }
                 var autoSaveOnDetect by remember { mutableStateOf(store.autoSaveOnDetect) }
                 var autoCopy by remember { mutableStateOf(store.autoCopyOnDetect) }
@@ -190,38 +93,10 @@ class MainActivity : ComponentActivity() {
                 var autoDeleteDays by remember { mutableStateOf(store.autoDeleteDays) }
                 var multiHintDone by remember { mutableStateOf(store.multiHintDone) }
                 var cameraRequested by remember { mutableStateOf(store.cameraPermissionRequested) }
-                // R2-10: a parsed backup waits here for the user's
-                // confirmation before it may replace anything.
-                var pendingImport by remember { mutableStateOf<List<Entry>?>(null) }
                 // P2-9: backup file work runs off the main thread, with
                 // a quiet progress state while it does.
                 var backupBusy by remember { mutableStateOf(false) }
                 val uiScope = rememberCoroutineScope()
-
-                fun persist() { store.saveAll(entries.toList()) }
-                fun upsert(entry: Entry) {
-                    val idx = entries.indexOfFirst { it.id == entry.id }
-                    if (idx >= 0) {
-                        // B-20: replacing an entry (re-edit, memo, folder…)
-                        // must not reset its creation time — the library is
-                        // ordered newest-first by it.
-                        entries[idx] = entry.copy(createdAt = entries[idx].createdAt)
-                    } else {
-                        entries.add(0, entry)
-                    }
-                    persist()
-                }
-                // Returns whether the entry was actually added, so the
-                // scan screen can tell "saved" from "already saved" (P2-5).
-                fun saveScanned(entry: Entry): Boolean {
-                    // Avoid duplicate history rows for the same content.
-                    if (entries.any { it.origin == Origin.SCANNED && it.rawValue == entry.rawValue }) {
-                        return false
-                    }
-                    entries.add(0, entry)
-                    persist()
-                    return true
-                }
 
                 // FR-EXPORT-04 / UX-13-4: backup via the system file picker.
                 val exportLauncher = rememberLauncherForActivityResult(
@@ -232,8 +107,13 @@ class MainActivity : ComponentActivity() {
                         uiScope.launch {
                             val ok = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    appContext.contentResolver.openOutputStream(uri)?.use { out ->
-                                        out.write(store.backupJson(entries.toList()).toByteArray(Charsets.UTF_8))
+                                    val json = store.backupJson(
+                                        model.entries.toList(), model.ledgers.toList(),
+                                    )
+                                    // "wt": overwriting a longer file must
+                                    // not leave its old tail behind.
+                                    appContext.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                                        out.write(json.toByteArray(Charsets.UTF_8))
                                     } ?: throw IllegalStateException("no stream")
                                 }.isSuccess
                             }
@@ -252,17 +132,17 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) {
                         backupBusy = true
                         uiScope.launch {
-                            val text = withContext(Dispatchers.IO) {
+                            val parsed = withContext(Dispatchers.IO) {
                                 runCatching {
-                                    appContext.contentResolver.openInputStream(uri)?.bufferedReader()?.readText()
-                                }.getOrNull()
+                                    appContext.contentResolver.openInputStream(uri)
+                                        ?.bufferedReader()?.use { it.readText() }
+                                }.getOrNull()?.let { store.parseBackup(it) }
                             }
-                            val parsed = text?.let { store.parseBackup(it) }
                             backupBusy = false
                             if (parsed != null) {
                                 // R2-10: no replacement yet — the dialog
                                 // below shows both counts and asks first.
-                                pendingImport = parsed
+                                model.pendingImport = parsed
                             } else {
                                 Toast.makeText(appContext, "バックアップファイルを読めませんでした", Toast.LENGTH_SHORT).show()
                             }
@@ -270,42 +150,52 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Back leads to the start screen before it leaves the app.
+                // Registered before the screens, whose own steps win.
+                BackHandler(enabled = model.tab != 0) { model.tab = 0 }
+
                 Scaffold(
+                    contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
                     bottomBar = {
                         NavigationBar {
                             NavigationBarItem(
-                                selected = tab == 0,
-                                onClick = { tab = 0 },
+                                selected = model.tab == 0,
+                                onClick = { model.tab = 0 },
                                 icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
                                 label = { Text("スキャン") },
                             )
                             NavigationBarItem(
-                                selected = tab == 1,
-                                onClick = { tab = 1 },
+                                selected = model.tab == 1,
+                                onClick = { model.tab = 1 },
                                 icon = { Icon(Icons.Filled.AddCircle, contentDescription = null) },
                                 label = { Text("作る") },
                             )
                             NavigationBarItem(
-                                selected = tab == 2,
-                                onClick = { tab = 2 },
+                                selected = model.tab == 2,
+                                onClick = { model.tab = 2 },
                                 icon = { Icon(Icons.Filled.Folder, contentDescription = null) },
                                 label = { Text("宝箱") },
                             )
                             NavigationBarItem(
-                                selected = tab == 3,
-                                onClick = { tab = 3 },
+                                selected = model.tab == 3,
+                                onClick = { model.tab = 3 },
                                 icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                                 label = { Text("設定") },
                             )
                         }
                     },
                 ) { padding ->
-                    androidx.compose.foundation.layout.Box(modifier = Modifier.padding(padding)) {
-                        when (tab) {
+                    Column(
+                        modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+                    ) {
+                        if (model.saveFailed) {
+                            SaveFailedBanner(onRetry = { model.retrySave() })
+                        }
+                        when (model.tab) {
                             0 -> ScanScreen(
                                 state = scanState,
-                                sharedImageUri = sharedImageUri,
-                                onSharedImageConsumed = { sharedImageUri = null },
+                                sharedImageUri = model.sharedImageUri,
+                                onSharedImageConsumed = { model.sharedImageUri = null },
                                 autoSaveHistory = autoSave,
                                 autoSaveOnDetect = autoSaveOnDetect,
                                 autoCopyOnDetect = autoCopy,
@@ -320,94 +210,42 @@ class MainActivity : ComponentActivity() {
                                     cameraRequested = true
                                     store.cameraPermissionRequested = true
                                 },
-                                isInLibrary = { raw ->
-                                    entries.any { it.origin == Origin.SCANNED && it.rawValue == raw }
-                                },
-                                onScanned = { e -> saveScanned(e) },
-                                onSaveEntries = { list -> list.count { saveScanned(it) } },
-                                ledgers = ledgers.toList(),
-                                activeSession = ledgers.firstOrNull {
+                                isInLibrary = model::isScanned,
+                                onScanned = { e -> model.saveScanned(e) },
+                                onSaveEntries = { list -> list.count { model.saveScanned(it) } },
+                                ledgers = model.ledgers.toList(),
+                                activeSession = model.ledgers.firstOrNull {
                                     it.id == scanState.activeSessionId
                                 },
                                 warnOnLedgerDuplicate = warnDuplicate,
-                                onLedgerStart = {
-                                    val now = System.currentTimeMillis()
-                                    val session = LedgerSession(
-                                        name = defaultLedgerName(now),
-                                        startedAt = now,
-                                    )
-                                    ledgers.add(0, session)
-                                    persistLedgers()
-                                    session.id
-                                },
-                                onLedgerAdd = { sessionId, entry ->
-                                    val session = ledgers.firstOrNull { it.id == sessionId }
-                                    if (session == null) {
-                                        LedgerAddOutcome.ADDED
-                                    } else {
-                                        val (updated, outcome) = session.withScan(entry)
-                                        replaceLedger(updated)
-                                        outcome
-                                    }
-                                },
-                                onLedgerUndoLast = { sessionId ->
-                                    ledgers.firstOrNull { it.id == sessionId }?.let { s ->
-                                        if (s.entries.isNotEmpty()) {
-                                            replaceLedger(
-                                                s.copy(entries = s.entries.dropLast(1))
-                                            )
-                                        }
-                                    }
-                                },
-                                onLedgerDeleteEntry = { sessionId, entryId ->
-                                    ledgers.firstOrNull { it.id == sessionId }?.let { s ->
-                                        replaceLedger(
-                                            s.copy(entries = s.entries.filterNot { it.id == entryId })
-                                        )
-                                    }
-                                },
-                                onLedgerEnd = { sessionId ->
-                                    ledgers.firstOrNull { it.id == sessionId }?.let { s ->
-                                        if (s.isOpen) {
-                                            replaceLedger(
-                                                s.copy(endedAt = System.currentTimeMillis())
-                                            )
-                                        }
-                                    }
-                                },
-                                onLedgerRename = { sessionId, name ->
-                                    ledgers.firstOrNull { it.id == sessionId }?.let { s ->
-                                        replaceLedger(s.copy(name = name))
-                                    }
-                                },
-                                onLedgerDelete = { sessionId ->
-                                    ledgers.removeAll { it.id == sessionId }
-                                    persistLedgers()
-                                },
+                                onLedgerStart = model::startLedger,
+                                onLedgerAdd = model::addToLedger,
+                                onLedgerUndoLast = model::undoLastRead,
+                                onLedgerDeleteEntry = model::deleteLedgerEntry,
+                                onLedgerEnd = model::endLedger,
+                                onLedgerRename = model::renameLedger,
+                                onLedgerDelete = model::deleteLedger,
                                 onMakeQrFromText = { text ->
-                                    if (requestDraft(PendingDraft.TextDraft(text))) tab = 1
+                                    if (model.requestDraft(PendingDraft.TextDraft(text))) model.tab = 1
                                 },
                             )
                             1 -> CreateScreen(
-                                state = createState,
-                                onSaved = { upsert(it) },
-                                onGoLibrary = { tab = 2 },
+                                state = model.createState,
+                                onSaved = model::saveCreated,
+                                onGoLibrary = { model.tab = 2 },
                             )
                             2 -> LibraryScreen(
-                                entries = entries.toList(),
-                                onUpdate = { upsert(it) },
-                                onAdd = { upsert(it) },
-                                onDelete = { id ->
-                                    entries.removeAll { it.id == id }
-                                    persist()
-                                },
+                                entries = model.entries.toList(),
+                                onUpdate = model::upsert,
+                                onAdd = model::upsert,
+                                onDelete = model::delete,
                                 onEditCreated = { e ->
-                                    if (requestDraft(PendingDraft.EditDraft(e))) tab = 1
+                                    if (model.requestDraft(PendingDraft.EditDraft(e))) model.tab = 1
                                 },
                                 onMakeQrFromText = { text ->
-                                    if (requestDraft(PendingDraft.TextDraft(text))) tab = 1
+                                    if (model.requestDraft(PendingDraft.TextDraft(text))) model.tab = 1
                                 },
-                                onGoScan = { tab = 0 },
+                                onGoScan = { model.tab = 0 },
                             )
                             else -> SettingsScreen(
                                 autoSaveOnDetect = autoSaveOnDetect,
@@ -441,12 +279,15 @@ class MainActivity : ComponentActivity() {
                                     store.autoDeleteDays = v
                                 },
                                 onExportBackup = { exportLauncher.launch("qr-ikkiyomi-backup.json") },
-                                onImportBackup = { importLauncher.launch("application/json") },
-                                onDeleteAllHistory = {
-                                    entries.removeAll { it.origin == Origin.SCANNED }
-                                    persist()
+                                onImportBackup = { 
+                                    // Many file apps do not know .json by its
+                                    // type; the content is checked instead.
+                                    importLauncher.launch("*/*")
                                 },
-                                entryCount = entries.size,
+                                onDeleteAllHistory = model::deleteAllScanned,
+                                entryCount = model.entries.size,
+                                scannedCount = model.entries.count { it.origin == Origin.SCANNED },
+                                ledgerCount = model.ledgers.size,
                             )
                         }
                     }
@@ -454,10 +295,10 @@ class MainActivity : ComponentActivity() {
 
                 // R2-6: a draft is waiting because the create form holds
                 // the user's own input. Replacing is their decision.
-                val draft = pendingDraft
+                val draft = model.pendingDraft
                 if (draft != null) {
                     AlertDialog(
-                        onDismissRequest = { pendingDraft = null },
+                        onDismissRequest = { model.pendingDraft = null },
                         title = { Text("入力中の内容があります") },
                         text = {
                             // v0.4.3 (MINIMAL N-16): the title already says
@@ -467,13 +308,13 @@ class MainActivity : ComponentActivity() {
                         },
                         confirmButton = {
                             TextButton(onClick = {
-                                applyDraft(draft)
-                                pendingDraft = null
-                                tab = 1
+                                model.applyDraft(draft)
+                                model.pendingDraft = null
+                                model.tab = 1
                             }) { Text("置き換える") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { pendingDraft = null }) { Text("やめる") }
+                            TextButton(onClick = { model.pendingDraft = null }) { Text("やめる") }
                         },
                     )
                 }
@@ -481,28 +322,46 @@ class MainActivity : ComponentActivity() {
                 // R2-10: backup import replaces the whole library — the
                 // counts are shown and the user decides, before anything
                 // is touched. Cancelling changes nothing.
-                val import = pendingImport
+                val import = model.pendingImport
                 if (import != null) {
                     AlertDialog(
-                        onDismissRequest = { pendingImport = null },
+                        onDismissRequest = { model.pendingImport = null },
                         title = { Text("バックアップを読み込みますか") },
                         text = {
                             Text(
-                                "現在の宝箱 ${entries.size} 件が、バックアップの ${import.size} 件に置き換わります。" +
+                                "現在の宝箱 ${model.entries.size} 件が、バックアップの " +
+                                    "${import.entries.size} 件に置き換わります。\n" +
+                                    (import.ledgers?.let {
+                                        "台帳 ${model.ledgers.size} 件も、バックアップの ${it.size} 件に置き換わります。\n"
+                                    } ?: "このバックアップに台帳は入っていないため、今の台帳は残ります。\n") +
                                     "現在の内容は元に戻せません。"
                             )
                         },
                         confirmButton = {
                             TextButton(onClick = {
-                                entries.clear()
-                                entries.addAll(import)
-                                persist()
-                                pendingImport = null
-                                Toast.makeText(appContext, "バックアップを読み込みました", Toast.LENGTH_SHORT).show()
+                                val saved = model.applyImport(import)
+                                model.pendingImport = null
+                                // A failed save is announced by its banner.
+                                if (saved) {
+                                    Toast.makeText(appContext, "バックアップを読み込みました", Toast.LENGTH_SHORT).show()
+                                }
                             }) { Text("置き換える") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { pendingImport = null }) { Text("やめる") }
+                            TextButton(onClick = { model.pendingImport = null }) { Text("やめる") }
+                        },
+                    )
+                }
+
+                if (model.loadProblem) {
+                    AlertDialog(
+                        onDismissRequest = { model.loadProblem = false },
+                        title = { Text("保存データの一部を読めませんでした") },
+                        text = {
+                            Text("宝箱か台帳に、足りないものがあるかもしれません。バックアップがあれば、設定から読み込めます。")
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { model.loadProblem = false }) { Text("閉じる") }
                         },
                     )
                 }
@@ -526,6 +385,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // From here on the system may end the process without a word.
+        model.flush()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBundle(STATE_KEY, model.saveUi())
+    }
+
     // UX-13-8: with launchMode singleTop, shares that arrive while the app
     // is running come through here instead of a fresh onCreate.
     override fun onNewIntent(intent: Intent) {
@@ -536,12 +406,21 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+        // Reopening from the recent-apps list delivers the old share again.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         extractSharedImage(intent)?.let {
-            sharedImageUri = it
             // R2-2: an image share is handled on the scan screen, so go
-            // there — previously the URI sat unprocessed until the user
-            // happened to open the scan tab.
-            tab = 0
+            // there. A running ledger steps aside but stays open: the
+            // picture must not be recorded in it, nor end it.
+            if (model.scanState.continuousMode) {
+                model.scanState.leaveContinuousMode()
+                Toast.makeText(
+                    this, "連続スキャンを中断しました。台帳から続けられます", Toast.LENGTH_LONG,
+                ).show()
+            }
+            model.scanState.ledgerView = LedgerView.HIDDEN
+            model.sharedImageUri = it
+            model.tab = 0
         }
         if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
@@ -552,7 +431,7 @@ class MainActivity : ComponentActivity() {
                 // waits for their choice instead of replacing it.
                 val geo = CodeClassifier.parseGeoText(text)
                 val applied = if (geo != null) {
-                    requestDraft(
+                    model.requestDraft(
                         PendingDraft.GeoDraft(
                             mapOf(
                                 "lat" to geo.lat,
@@ -562,9 +441,9 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                 } else {
-                    requestDraft(PendingDraft.TextDraft(text))
+                    model.requestDraft(PendingDraft.TextDraft(text))
                 }
-                if (applied) tab = 1
+                if (applied) model.tab = 1
             }
         }
     }
@@ -578,5 +457,22 @@ class MainActivity : ComponentActivity() {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(Intent.EXTRA_STREAM)
         }
+    }
+
+    private companion object {
+        const val STATE_KEY = "ui"
+    }
+}
+
+/** Stays until a save succeeds: a toast would be gone before it is read. */
+@Composable
+private fun SaveFailedBanner(onRetry: () -> Unit) {
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        WarningBanner(
+            "保存できていません。端末の空き容量を確認してください。",
+            strong = true,
+            announce = true,
+        )
+        TextButton(onClick = onRetry) { Text("もう一度保存する") }
     }
 }

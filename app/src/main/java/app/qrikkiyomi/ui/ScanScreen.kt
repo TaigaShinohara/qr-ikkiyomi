@@ -7,27 +7,39 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.util.Size
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
@@ -58,6 +70,7 @@ import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -90,6 +103,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -111,10 +125,14 @@ import app.qrikkiyomi.core.Entry
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
+import app.qrikkiyomi.core.LedgerFeedResult
+import app.qrikkiyomi.core.LedgerReadTracker
 import app.qrikkiyomi.core.LensPlan
 import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.core.PhysicalLens
+import app.qrikkiyomi.core.VisibleFrame
 import app.qrikkiyomi.core.ZoomControl
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -122,7 +140,9 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -222,6 +242,35 @@ class ScanState {
     /** v0.4.2: which raw values are currently "present", so auto-save
      * on detection fires once per appearance, not per frame. */
     val appearanceTracker = AppearanceTracker()
+    /** v0.6.0: the ledger's own counting rules (core/LedgerFeed.kt). */
+    val ledgerReads = LedgerReadTracker()
+
+    /** Drops what belongs to the scene the camera was looking at. */
+    fun clearDetections() {
+        detections.clear()
+        missCounts.clear()
+        openedRaw = null
+        fromImageNote = null
+        appearanceTracker.reset()
+        ledgerReads.reset()
+    }
+
+    fun enterContinuousMode(sessionId: String) {
+        activeSessionId = sessionId
+        continuousMode = true
+        continuousPaused = false
+        lastLedgerDuplicate = false
+        ledgerView = LedgerView.HIDDEN
+        clearDetections()
+    }
+
+    /** Stops feeding the ledger; the session itself is left as it is. */
+    fun leaveContinuousMode() {
+        continuousMode = false
+        activeSessionId = null
+        continuousPaused = false
+        lastLedgerDuplicate = false
+    }
 }
 
 private fun formatNameOf(format: Int): String = when (format) {
@@ -241,10 +290,17 @@ private fun formatNameOf(format: Int): String = when (format) {
     else -> "UNKNOWN"
 }
 
-private fun mergeBarcodes(barcodes: List<Barcode>, frameW: Int, frameH: Int): List<DetectedCode> {
+private fun mergeBarcodes(
+    barcodes: List<Barcode>,
+    frameW: Int,
+    frameH: Int,
+    visible: (Float, Float) -> Boolean = { _, _ -> true },
+): List<DetectedCode> {
     val byRaw = LinkedHashMap<String, MutableList<Barcode>>()
     for (b in barcodes) {
         val raw = b.rawValue ?: continue
+        val at = b.boundingBox
+        if (at != null && !visible(at.exactCenterX(), at.exactCenterY())) continue
         byRaw.getOrPut(raw) { mutableListOf() }.add(b)
     }
     return byRaw.entries.map { (raw, list) ->
@@ -279,23 +335,100 @@ private fun smoothPosition(old: DetectedCode, fresh: DetectedCode): DetectedCode
     return fresh.copy(centerX = nx, centerY = ny)
 }
 
-/** Decodes a picked/shared image, downsampled so a huge photo cannot OOM. */
-private fun decodeSampledBitmap(context: Context, uri: Uri, maxDim: Int = 2048): Bitmap? =
+/**
+ * Decodes a picked/shared image upright (photos store their rotation
+ * separately), downsampled so a huge photo cannot OOM. Any failure,
+ * running out of memory included, returns null.
+ */
+private fun decodeSampledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? =
     runCatching {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
+        fun sampleFor(w: Int, h: Int): Int {
+            var sample = 1
+            while (w / sample > maxDim || h / sample > maxDim) sample *= 2
+            return sample
         }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-        var sample = 1
-        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
+        val resolver = context.contentResolver
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // Applies the photo's rotation by itself, HEIC included.
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(sampleFor(info.size.width, info.size.height))
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight)
+            }
+            val bitmap = resolver.openInputStream(uri)
+                ?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return@runCatching null
+            val degrees = resolver.openInputStream(uri)?.use {
+                when (
+                    ExifInterface(it).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL,
+                    )
+                ) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+            if (degrees == 0f) {
+                bitmap
+            } else {
+                Bitmap.createBitmap(
+                    bitmap, 0, 0, bitmap.width, bitmap.height,
+                    Matrix().apply { postRotate(degrees) }, true,
+                )
+            }
         }
     }.getOrNull()
+
+/**
+ * The longest side used for reading: a photo of a whole sheet of codes
+ * needs its detail. What is kept on screen afterwards is smaller.
+ */
+private const val SCAN_MAX_DIM = 4096
+private const val SHOWN_MAX_DIM = 2048
+
+/** The bitmap to keep on screen; frees the large one when it shrinks it. */
+private fun shrinkForDisplay(bitmap: Bitmap): Bitmap {
+    val longest = max(bitmap.width, bitmap.height)
+    if (longest <= SHOWN_MAX_DIM) return bitmap
+    val scale = SHOWN_MAX_DIM.toFloat() / longest
+    return runCatching {
+        Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+            (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+            true,
+        ).also { bitmap.recycle() }
+    }.getOrDefault(bitmap)
+}
+
+/**
+ * v0.6.0: preview and analysis share one aspect ratio, so that pins land
+ * on their codes. The analysis size replaces CameraX's 640x480 default,
+ * in which a small or distant code has less than the two pixels per
+ * module ML Kit needs — and reading many codes at once makes each small.
+ */
+private fun resolutionSelector(size: Size? = null): ResolutionSelector =
+    ResolutionSelector.Builder()
+        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+        .apply {
+            if (size != null) {
+                setResolutionStrategy(
+                    ResolutionStrategy(
+                        size, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                    )
+                )
+            }
+        }
+        .build()
+
+private val ANALYSIS_SIZE = Size(1440, 1080)
 
 /**
  * v0.4.6: the physical lenses behind the back logical multi-camera,
@@ -334,10 +467,12 @@ private fun enumerateBackLenses(context: Context): List<PhysicalLens> {
                 )
             }
         }.filter { it.equivFocalMm > 0f }
+            .let { LensPlan.bindable(it, manager.cameraIdList.toSet()) }
     }.getOrDefault(emptyList())
 }
 
 /** A CameraSelector that binds exactly one physical camera. */
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
 private fun selectorForLens(lensId: String): CameraSelector =
     CameraSelector.Builder()
         .requireLensFacing(CameraSelector.LENS_FACING_BACK)
@@ -511,10 +646,7 @@ fun ScanScreen(
         // The front camera has no flash unit; the bind below also
         // derives this, but the toolbar reads the state immediately.
         state.torchAvailable = !state.frontCamera
-        detections.clear()
-        state.missCounts.clear()
-        state.openedRaw = null
-        state.appearanceTracker.reset()
+        state.clearDetections()
         cameraBound = false
         cameraFailed = false
     }
@@ -564,69 +696,43 @@ fun ScanScreen(
      * Ledger scans never touch the library history: the ledger is
      * the record (see core/Ledger.kt).
      */
-    fun ledgerFeed(fresh: List<DetectedCode>) {
+    fun ledgerFeed(reads: List<DetectedCode>) {
         val sessionId = state.activeSessionId ?: return
-        if (state.continuousPaused) return
-        var addedAny = false
-        var lastOutcome: LedgerAddOutcome? = null
-        for (d in fresh) {
-            val outcome = onLedgerAdd(
-                sessionId,
-                LedgerEntry(rawValue = d.rawValue, formatName = d.formatName, kind = d.kind),
-            )
-            lastOutcome = outcome
-            if (outcome == LedgerAddOutcome.ADDED) addedAny = true
-        }
-        val outcome = lastOutcome ?: return
-        val duplicate = outcome == LedgerAddOutcome.DUPLICATE
+        if (state.continuousPaused || reads.isEmpty()) return
+        val result = LedgerFeedResult.of(
+            reads.map { d ->
+                onLedgerAdd(
+                    sessionId,
+                    LedgerEntry(rawValue = d.rawValue, formatName = d.formatName, kind = d.kind),
+                )
+            }
+        )
+        val duplicate = result.duplicates > 0
         state.lastLedgerDuplicate = duplicate
         when {
             duplicate && warnOnLedgerDuplicate -> vibrateDuplicate(context)
-            addedAny || duplicate -> if (vibrateOnDetect) vibrateOnce(context)
+            vibrateOnDetect -> vibrateOnce(context)
         }
     }
 
-    fun startLedger() {
-        val id = onLedgerStart()
-        state.activeSessionId = id
-        state.continuousMode = true
-        state.continuousPaused = false
-        state.lastLedgerDuplicate = false
-        // The normal mode's leftovers belong to the previous scene.
-        detections.clear()
-        state.missCounts.clear()
-        state.openedRaw = null
-        state.appearanceTracker.reset()
-    }
+    fun startLedger() = state.enterContinuousMode(onLedgerStart())
 
     fun endLedger() {
         val id = state.activeSessionId ?: return
         onLedgerEnd(id)
-        state.continuousMode = false
-        state.activeSessionId = null
-        state.continuousPaused = false
+        state.leaveContinuousMode()
         // Ending lands on the finished ledger: review it, export the
         // CSV, rename it — the desk work is done there.
         state.ledgerDetailId = id
         state.ledgerView = LedgerView.DETAIL
     }
 
-    fun resumeLedger(session: LedgerSession) {
-        state.activeSessionId = session.id
-        state.continuousMode = true
-        state.continuousPaused = false
-        state.lastLedgerDuplicate = false
-        state.ledgerView = LedgerView.HIDDEN
-        detections.clear()
-        state.missCounts.clear()
-        state.openedRaw = null
-        state.appearanceTracker.reset()
-    }
-
     fun handleDetected(list: List<DetectedCode>, fromImage: Boolean) {
         // R2-1: in image mode the still image's results are the state;
         // a live camera frame must never replace them.
         if (state.imageMode && !fromImage) return
+        // A frame that was already being read when the view changed.
+        if (!fromImage && ledgerOpen) return
         val prevRaws = detections.map { it.rawValue }.toSet()
         val grew = list.any { it.rawValue !in prevRaws }
         // R-2 / UX-2: vibrate once when the set grows, never per code.
@@ -689,11 +795,23 @@ fun ScanScreen(
         // instead of the history — one scan, one home (core/Ledger.kt).
         val fresh = freshAppeared(merged)
         if (state.continuousMode) {
-            ledgerFeed(fresh)
+            // The ledger counts from the frame itself, not from the held
+            // set: how many copies, and since when a code has been gone.
+            val byRaw = list.associateBy { it.rawValue }
+            val reads = state.ledgerReads.onFrame(
+                list.associate { it.rawValue to it.count }, SystemClock.elapsedRealtime(),
+            )
+            ledgerFeed(reads.mapNotNull { byRaw[it] })
         } else {
             saveAppeared(fresh)
             autoCopyAppeared(fresh)
         }
+    }
+
+    // The analyzer outlives the composition that created it; going through
+    // this it always sees the current settings.
+    val onFrame by rememberUpdatedState<(List<DetectedCode>) -> Unit> {
+        handleDetected(it, fromImage = false)
     }
 
     // R-2 (revised in v0.4.2): opening a code still saves it when the
@@ -726,11 +844,7 @@ fun ScanScreen(
     fun exitImageMode() {
         state.imageMode = false
         state.imageBitmap = null
-        detections.clear()
-        state.missCounts.clear()
-        state.fromImageNote = null
-        state.openedRaw = null
-        state.appearanceTracker.reset()
+        state.clearDetections()
     }
 
     // D-5: the first-run hint also retires itself the moment a multi
@@ -757,50 +871,51 @@ fun ScanScreen(
     val cameraGone = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
     val scanScope = rememberCoroutineScope()
-    fun scanImageUri(uri: Uri) {
-        scanScope.launch {
-            state.imageScanning = true
+    suspend fun scanImage(uri: Uri) {
+        state.imageScanning = true
+        try {
             // B-15: decoding a picked/shared photo (possibly tens of
             // megapixels) on the main thread can freeze or OOM the UI;
             // read it on IO, scan afterwards.
-            val bitmap = withContext(Dispatchers.IO) {
-                decodeSampledBitmap(context, uri)
+            val full = withContext(Dispatchers.IO) {
+                decodeSampledBitmap(context, uri, SCAN_MAX_DIM)
+                    ?: decodeSampledBitmap(context, uri, SHOWN_MAX_DIM)
             }
-            if (bitmap == null) {
-                state.imageScanning = false
+            if (full == null) {
                 state.fromImageNote = "画像を開けませんでした"
-                return@launch
+                return
             }
+            val barcodes = scanner.process(InputImage.fromBitmap(full, 0)).awaitResult()
+            val width = full.width
+            val height = full.height
             // R2-1: from here the still image is the state — it is shown,
             // its results are kept, and the live camera stays out of it.
-            state.imageBitmap = bitmap
+            state.imageBitmap = withContext(Dispatchers.Default) { shrinkForDisplay(full) }
             state.imageMode = true
-            val image = InputImage.fromBitmap(bitmap, 0)
-            scanner.process(image)
-                .addOnSuccessListener { barcodes ->
-                    state.imageScanning = false
-                    handleDetected(
-                        mergeBarcodes(barcodes, bitmap.width, bitmap.height),
-                        fromImage = true,
-                    )
-                }
-                .addOnFailureListener {
-                    state.imageScanning = false
-                    state.fromImageNote = "画像の読み取りに失敗しました"
-                }
+            if (barcodes == null) {
+                state.clearDetections()
+                state.fromImageNote = "画像の読み取りに失敗しました"
+            } else {
+                handleDetected(mergeBarcodes(barcodes, width, height), fromImage = true)
+            }
+        } finally {
+            // Also when the user leaves the tab halfway.
+            state.imageScanning = false
         }
     }
 
     LaunchedEffect(sharedImageUri) {
         if (sharedImageUri != null) {
-            scanImageUri(sharedImageUri)
+            scanImage(sharedImageUri)
+            // Only once it is read: leaving the tab halfway must not lose
+            // the picture, so coming back starts it again.
             onSharedImageConsumed()
         }
     }
 
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
-    ) { uri -> if (uri != null) scanImageUri(uri) }
+    ) { uri -> if (uri != null) scanScope.launch { scanImage(uri) } }
 
     val imageModeActive = state.imageMode && state.imageBitmap != null
 
@@ -819,19 +934,39 @@ fun ScanScreen(
         }
     }
 
-    // Phase 2: opening a ledger view parks the camera (the preview is
-    // not composed, and a bound-but-unwatched camera would keep
-    // analysing the room); coming back rebinds it via the retry key.
-    var prevLedgerView by remember { mutableStateOf(state.ledgerView) }
-    LaunchedEffect(state.ledgerView) {
-        if (state.ledgerView != prevLedgerView) {
-            prevLedgerView = state.ledgerView
-            if (state.ledgerView != LedgerView.HIDDEN) {
-                cameraProvider?.unbindAll()
-                cameraBound = false
-            } else {
-                cameraRetryKey++
-            }
+    // While a ledger view or a still image covers the preview, the camera
+    // is let go: nobody is looking through it, and it would only heat the
+    // phone. The preview binds it again when it comes back.
+    val cameraParked = ledgerOpen || imageModeActive
+    val parkedNow by rememberUpdatedState(cameraParked)
+    LaunchedEffect(cameraParked) {
+        if (cameraParked) {
+            cameraProvider?.unbindAll()
+            camera = null
+            cameraBound = false
+        }
+    }
+
+    // A desk that reads one ticket every few minutes must not find the
+    // screen asleep. Paused or on another view, the normal timeout applies.
+    val view = LocalView.current
+    val keepAwake = state.continuousMode && !state.continuousPaused && !cameraParked
+    DisposableEffect(view, keepAwake) {
+        view.keepScreenOn = keepAwake
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // v0.6.0: the system back gesture takes one step out of whatever covers
+    // the camera, instead of closing the app from there.
+    var confirmEnd by remember { mutableStateOf(false) }
+    BackHandler(
+        enabled = state.ledgerView != LedgerView.HIDDEN || imageModeActive || state.continuousMode,
+    ) {
+        when {
+            state.ledgerView == LedgerView.DETAIL -> state.ledgerView = LedgerView.LIST
+            state.ledgerView == LedgerView.LIST -> state.ledgerView = LedgerView.HIDDEN
+            imageModeActive -> exitImageMode()
+            else -> confirmEnd = true
         }
     }
 
@@ -860,7 +995,7 @@ fun ScanScreen(
             LedgerDetailView(
                 session = detail,
                 onBack = { state.ledgerView = LedgerView.LIST },
-                onResume = { resumeLedger(it) },
+                onResume = { state.enterContinuousMode(it.id) },
                 onEnd = { onLedgerEnd(it.id) },
                 onRename = { s, name -> onLedgerRename(s.id, name) },
                 onDeleteEntry = { s, entryId -> onLedgerDeleteEntry(s.id, entryId) },
@@ -928,7 +1063,7 @@ fun ScanScreen(
                             // Phase 2 (§2.3): in continuous mode a pin
                             // tap must not open the result sheet — the
                             // whole point of the mode is never stopping.
-                            onClick = { if (!state.continuousMode) openResult(d) },
+                            onClick = if (state.continuousMode) null else ({ openResult(d) }),
                         )
                     }
                 }
@@ -970,25 +1105,39 @@ fun ScanScreen(
                                 }
                                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                                 providerFuture.addListener({
-                                    val provider = providerFuture.get()
+                                    val provider = runCatching { providerFuture.get() }.getOrNull()
                                     cameraProvider = provider
-                                    if (cameraGone.get()) {
-                                        // Disposed while the provider was loading.
+                                    if (provider == null) {
+                                        cameraFailed = true
+                                    } else if (cameraGone.get() || parkedNow) {
+                                        // Covered or disposed while the provider was loading.
                                         provider.unbindAll()
                                     } else {
-                                        val preview = Preview.Builder().build().also {
+                                        val preview = Preview.Builder()
+                                            .setResolutionSelector(resolutionSelector())
+                                            .build().also {
                                             it.setSurfaceProvider(surfaceProvider)
                                         }
                                         val analysis = ImageAnalysis.Builder()
                                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                            .setResolutionSelector(resolutionSelector(ANALYSIS_SIZE))
                                             .build()
                                         analysis.setAnalyzer(analysisExecutor) { proxy ->
                                             if (sheetOpen || ledgerOpen) {
                                                 proxy.close()
                                             } else {
-                                                analyzeProxy(scanner, proxy) { list ->
-                                                    // Back on the main thread via listener executor below.
-                                                    handleDetected(list, fromImage = false)
+                                                analyzeProxy(
+                                                    scanner, proxy,
+                                                    visible = { x, y, w, h ->
+                                                        VisibleFrame.contains(
+                                                            x, y, w, h, viewSize.width, viewSize.height,
+                                                        )
+                                                    },
+                                                ) { list ->
+                                                    // On the main thread (ML Kit's listeners run there).
+                                                    if (!cameraGone.get()) {
+                                                        onFrame(list)
+                                                    }
                                                 }
                                             }
                                         }
@@ -1081,6 +1230,27 @@ fun ScanScreen(
                                             }
                                             cameraBound = true
                                             cameraFailed = false
+                                            // v0.6.0: a camera that was closed in
+                                            // the background reopens at 1x with
+                                            // the light off. Every time it opens,
+                                            // what the controls show is applied
+                                            // again; a camera that cannot open
+                                            // says so instead of staying black.
+                                            bound?.cameraInfo?.cameraState?.removeObservers(lifecycleOwner)
+                                            bound?.cameraInfo?.cameraState?.observe(lifecycleOwner) { cs ->
+                                                if (camera === bound) {
+                                                    if (cs.type == CameraState.Type.OPEN) {
+                                                        cameraFailed = false
+                                                        applyZoom(state.zoom)
+                                                        bound.cameraControl.enableTorch(
+                                                            state.torchOn && state.torchAvailable,
+                                                        )
+                                                    }
+                                                    if (cs.error?.type == CameraState.ErrorType.CRITICAL) {
+                                                        cameraFailed = true
+                                                    }
+                                                }
+                                            }
                                         } catch (e: Exception) {
                                             if (state.activeLensId != null) {
                                                 // v0.4.6: a physical lens
@@ -1092,6 +1262,10 @@ fun ScanScreen(
                                                 // bind once more. A
                                                 // failure there is the
                                                 // real failure state.
+                                                // The lens leaves the plan, so the
+                                                // next tap does not fail the same way.
+                                                val failed = state.activeLensId
+                                                state.lenses = state.lenses.filterNot { it.cameraId == failed }
                                                 state.activeLensId = null
                                                 state.activeLensRatio = 1f
                                                 state.torchAvailable = true
@@ -1230,7 +1404,7 @@ fun ScanScreen(
                             // Phase 2 (§2.3): in continuous mode a pin
                             // tap must not open the result sheet — the
                             // whole point of the mode is never stopping.
-                            onClick = { if (!state.continuousMode) openResult(d) },
+                            onClick = if (state.continuousMode) null else ({ openResult(d) }),
                         )
                     }
                 }
@@ -1475,7 +1649,7 @@ fun ScanScreen(
                     ) {
                         Icon(
                             Icons.Filled.ZoomIn,
-                            contentDescription = "ズーム",
+                            contentDescription = null, // the slider carries the name
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1489,7 +1663,8 @@ fun ScanScreen(
                             onValueChange = { applyZoom(it) },
                             valueRange = state.zoomMin..state.zoomMax,
                             enabled = cameraLive,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
+                                .semantics { contentDescription = "ズーム" },
                             colors = SliderDefaults.colors(
                                 thumbColor = MaterialTheme.colorScheme.primary,
                                 activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -1565,7 +1740,11 @@ fun ScanScreen(
                 paused = state.continuousPaused,
                 duplicateWarning = state.lastLedgerDuplicate && warnOnLedgerDuplicate,
                 onTogglePause = { state.continuousPaused = !state.continuousPaused },
-                onUndo = { state.activeSessionId?.let { onLedgerUndoLast(it) } },
+                onUndo = {
+                    // The warning was about the read that is now gone.
+                    state.lastLedgerDuplicate = false
+                    state.activeSessionId?.let { onLedgerUndoLast(it) }
+                },
                 onEnd = { endLedger() },
             )
         } else if (!imageModeActive) {
@@ -1612,7 +1791,7 @@ fun ScanScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 } else {
-                    val dupRaws = session.duplicateRaws()
+                    val dupRaws = remember(session.entries) { session.duplicateRaws() }
                     LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         itemsIndexed(
                             session.entries.asReversed(),
@@ -1622,7 +1801,10 @@ fun ScanScreen(
                                 index = session.entries.size - 1 - revIndex,
                                 entry = e,
                                 duplicated = e.rawValue in dupRaws,
-                                onDelete = { onLedgerDeleteEntry(session.id, e.id) },
+                                onDelete = {
+                                    state.lastLedgerDuplicate = false
+                                    onLedgerDeleteEntry(session.id, e.id)
+                                },
                             )
                         }
                     }
@@ -1737,6 +1919,23 @@ fun ScanScreen(
         // in the toolbar already says what happened (N2-1).
     }
 
+    if (confirmEnd) {
+        AlertDialog(
+            onDismissRequest = { confirmEnd = false },
+            title = { Text("連続スキャンを終了しますか") },
+            text = { Text("ここまでの記録は台帳に残ります。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmEnd = false
+                    endLedger()
+                }) { Text("終了") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEnd = false }) { Text("続ける") }
+            },
+        )
+    }
+
     if (state.selected != null) {
         ModalBottomSheet(onDismissRequest = { state.selected = null }) {
             ResultContent(
@@ -1771,7 +1970,7 @@ private fun DetectionPin(
     d: DetectedCode,
     opened: Boolean,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
     val label = if (d.count > 1) "${index + 1}×${d.count}" else "${index + 1}"
     // v0.4.6 (BEGINNER): the visible pin stays a 30dp circle, but the
@@ -1783,7 +1982,13 @@ private fun DetectionPin(
     Box(
         modifier = modifier
             .size(44.dp)
-            .clickable(role = Role.Button) { onClick() }
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
             .semantics {
                 contentDescription =
                     "${index + 1}番目 ${d.kind.label} ${CodeClassifier.summary(d.rawValue, d.kind)}"
@@ -1843,6 +2048,7 @@ private fun SessionCounter(
     onEnd: () -> Unit,
 ) {
     val count = session?.entries?.size ?: 0
+    val countLabel = remember(session?.entries) { session?.countLabel() ?: "0件" }
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(modifier = Modifier.fillMaxWidth()) {
             androidx.compose.material3.HorizontalDivider(
@@ -1862,17 +2068,17 @@ private fun SessionCounter(
                 // canonical homes. The paused state stays announced
                 // through the button label.
                 Text(
-                    "${count}件",
+                    countLabel,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "台帳の件数 ${count}件"
+                        contentDescription = "台帳の件数 $countLabel"
                     },
                 )
                 if (duplicateWarning) {
                     Spacer(Modifier.height(6.dp))
-                    WarningBanner("重複しています — この台帳で読み済みです")
+                    WarningBanner("重複しています — この台帳で読み済みです", announce = true)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1898,10 +2104,16 @@ private fun SessionCounter(
     }
 }
 
-@Suppress("DEPRECATION")
+/** Waits for an ML Kit task; null when it failed. */
+private suspend fun <T : Any> Task<T>.awaitResult(): T? = suspendCancellableCoroutine { cont ->
+    addOnCompleteListener { if (cont.isActive) cont.resume(if (it.isSuccessful) it.result else null) }
+}
+
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
 private fun analyzeProxy(
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
     proxy: ImageProxy,
+    visible: (Float, Float, Int, Int) -> Boolean,
     onResult: (List<DetectedCode>) -> Unit,
 ) {
     // B-31: the proxy must be closed on every path — if converting the
@@ -1919,7 +2131,7 @@ private fun analyzeProxy(
         val frameH = if (rotation % 180 == 0) proxy.height else proxy.width
         scanner.process(image)
             .addOnSuccessListener { barcodes ->
-                onResult(mergeBarcodes(barcodes, frameW, frameH))
+                onResult(mergeBarcodes(barcodes, frameW, frameH) { x, y -> visible(x, y, frameW, frameH) })
             }
             .addOnCompleteListener { proxy.close() }
     } catch (e: Exception) {
