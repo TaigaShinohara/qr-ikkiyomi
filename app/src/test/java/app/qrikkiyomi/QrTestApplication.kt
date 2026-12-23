@@ -1,6 +1,7 @@
 package app.qrikkiyomi
 
 import android.app.Application
+import app.qrikkiyomi.core.Store
 import com.google.mlkit.common.MlKit
 
 /**
@@ -24,5 +25,8 @@ class QrTestApplication : Application() {
             // onCreate runs again while ML Kit's static context is
             // already initialised. That state is exactly what we want.
         }
+        // The other tests are about the app behind the first-run pages;
+        // OnboardingTest takes this back for itself.
+        Store(this).finishOnboarding()
     }
 }

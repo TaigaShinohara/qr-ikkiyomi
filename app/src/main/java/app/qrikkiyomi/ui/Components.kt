@@ -1,6 +1,7 @@
 package app.qrikkiyomi.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,11 +66,18 @@ import app.qrikkiyomi.core.RowText
 
 /** Catalog: PrimaryActionButton — the one big recommended action. */
 @Composable
-fun PrimaryActionButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun PrimaryActionButton(
+    text: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    interactionSource: MutableInteractionSource? = null,
+    onClick: () -> Unit,
+) {
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        interactionSource = interactionSource,
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
         shape = MaterialTheme.shapes.medium,
     ) {
         Text(text, style = MaterialTheme.typography.titleMedium)

@@ -44,27 +44,60 @@ expect() {
   echo "画面に「$1」が出ません" >&2
   exit 1
 }
+# 文字、読み上げ名、id のどれかが一致する部品の、左・上・右・下。
+bounds() {
+  screen | tr '>' '\n' | grep -F "$1\"" | head -1 |
+    sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/'
+}
 tap() {
   expect "$1"
-  local b
-  b=$(screen | tr '>' '\n' | grep -F "\"$1\"" | head -1 |
-    sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/')
-  # shellcheck disable=SC2086
-  set -- $b
+  # shellcheck disable=SC2046
+  set -- $(bounds "${2-\"}$1")
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
   sleep 1
 }
 
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$OUT/smoke.apk"
-adb shell pm grant "$PKG" android.permission.CAMERA
 adb logcat -c || true
 
-echo "== カメラ"
+echo "== オンボーディングから、カメラの許可まで"
 adb shell am start -W -n "$PKG/.MainActivity"
+expect "並んだコードを、"
+shot 00_onboarding_1
+tap "次へ"
+tap "件数が分からなくなる"
+expect "読むたびに、アプリが数えます"
+shot 00_onboarding_2
+for _ in 1 2 3 4; do tap "次へ"; done
+STAGE="棚に並んだ6つのコードと、その横のスマホ"
+expect "$STAGE"
+shot 00_onboarding_3
+# スマホの枠をつかんで、棚の上まで動かす。
+# shellcheck disable=SC2046
+set -- $(bounds "$STAGE")
+adb shell input swipe $(($3 - 30)) $((($2 + $4) / 2)) $(($1 + 30)) $((($2 + $4) / 2)) 800
+expect "6件を、1回で読めました"
+shot 00_onboarding_4
+for _ in 1 2 3 4 5; do tap "次へ"; done
+tap "カメラで読む"
+expect "id/permission_allow"
+shot 00_onboarding_5
+if [ -n "$(bounds "id/permission_allow_foreground_only_button")" ]; then
+  tap "id/permission_allow_foreground_only_button" ""
+else
+  tap "id/permission_allow_button" ""
+fi
+
+echo "== カメラ"
 expect "連続スキャンを開始"
+expect "「連続スキャンを開始」で数えます"
 sleep 5
 shot 01_camera
+adb shell am force-stop "$PKG"
+adb shell am start -W -n "$PKG/.MainActivity"
+# 2回目からは、すぐスキャン画面が出る。
+expect "連続スキャンを開始"
 
 echo "== 台帳と戻る操作"
 tap "連続スキャンを開始"

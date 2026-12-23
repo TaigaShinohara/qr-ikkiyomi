@@ -252,6 +252,31 @@ class Store(context: Context) {
         get() = prefs.getBoolean("cameraPermissionRequested", false)
         set(v) { prefs.edit().putBoolean("cameraPermissionRequested", v).apply() }
 
+    /**
+     * v0.8.0: whether the first-run pages are due. Someone updating from a
+     * version without them already knows the app: any stored setting or
+     * data means "not a first run".
+     */
+    fun needsOnboarding(): Boolean =
+        if (prefs.contains(ONBOARDING)) {
+            prefs.getInt(ONBOARDING, 0) < Onboarding.VERSION
+        } else {
+            prefs.all.isEmpty() && !file.exists() && !ledgerFile.exists()
+        }
+
+    /**
+     * The pages were finished, skipped or put off. That is not the same as
+     * having read a first code, which [multiHintDone] stands for.
+     */
+    fun finishOnboarding() {
+        prefs.edit().putInt(ONBOARDING, Onboarding.VERSION).apply()
+    }
+
+    /** Losing count is the user's main trouble: point to 連続スキャン first. */
+    var countFirst: Boolean
+        get() = prefs.getBoolean("countFirst", false)
+        set(v) { prefs.edit().putBoolean("countFirst", v).apply() }
+
     // ---- Phase 2: continuous-scan ledgers (spec §2.3) ----
     //
     // Ledgers live in their own file, apart from the library: a work
@@ -345,6 +370,7 @@ class Store(context: Context) {
         }.distinctBy { it.id }.sortedByDescending { it.startedAt }
 
     private companion object {
+        const val ONBOARDING = "onboardingVersion"
         const val BACKUP_FORMAT = "qr-ikkiyomi-backup"
     }
 }
