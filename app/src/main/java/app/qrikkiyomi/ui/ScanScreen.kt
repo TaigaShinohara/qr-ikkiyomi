@@ -48,6 +48,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -1068,36 +1069,40 @@ fun ScanScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                val density = LocalDensity.current
-                detections.forEachIndexed { index, d ->
-                    if (d.centerX >= 0 && d.frameW > 0 && viewSize.width > 0) {
-                        // Fit letterboxing: the whole image is visible.
-                        val scale = min(
-                            viewSize.width.toFloat() / d.frameW,
-                            viewSize.height.toFloat() / d.frameH,
-                        )
-                        val drawnW = d.frameW * scale
-                        val drawnH = d.frameH * scale
-                        val offX = (viewSize.width - drawnW) / 2f
-                        val offY = (viewSize.height - drawnH) / 2f
-                        val px = offX + d.centerX * scale
-                        val py = offY + d.centerY * scale
-                        val pinSizePx = with(density) { QrSize.touch.toPx() } // pin touch box (DetectionPin)
-                        DetectionPin(
-                            index = index,
-                            d = d,
-                            opened = state.openedRaw == d.rawValue,
-                            modifier = Modifier.offset {
-                                IntOffset(
-                                    (px - pinSizePx / 2).roundToInt(),
-                                    (py - pinSizePx / 2).roundToInt(),
-                                )
-                            },
-                            // Phase 2 (§2.3): in continuous mode a pin
-                            // tap must not open the result sheet — the
-                            // whole point of the mode is never stopping.
-                            onClick = if (state.continuousMode) null else ({ openResult(d) }),
-                        )
+                // Placed in the same pass that measures the picture, so the
+                // numbers are there from its first frame.
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val density = LocalDensity.current
+                    detections.forEachIndexed { index, d ->
+                        if (d.centerX >= 0 && d.frameW > 0) {
+                            // Fit letterboxing: the whole image is visible.
+                            val scale = min(
+                                constraints.maxWidth.toFloat() / d.frameW,
+                                constraints.maxHeight.toFloat() / d.frameH,
+                            )
+                            val drawnW = d.frameW * scale
+                            val drawnH = d.frameH * scale
+                            val offX = (constraints.maxWidth - drawnW) / 2f
+                            val offY = (constraints.maxHeight - drawnH) / 2f
+                            val px = offX + d.centerX * scale
+                            val py = offY + d.centerY * scale
+                            val pinSizePx = with(density) { QrSize.touch.toPx() } // pin touch box (DetectionPin)
+                            DetectionPin(
+                                index = index,
+                                d = d,
+                                opened = state.openedRaw == d.rawValue,
+                                modifier = Modifier.offset {
+                                    IntOffset(
+                                        (px - pinSizePx / 2).roundToInt(),
+                                        (py - pinSizePx / 2).roundToInt(),
+                                    )
+                                },
+                                // Phase 2 (§2.3): in continuous mode a pin
+                                // tap must not open the result sheet — the
+                                // whole point of the mode is never stopping.
+                                onClick = if (state.continuousMode) null else ({ openResult(d) }),
+                            )
+                        }
                     }
                 }
                 Surface(

@@ -21,6 +21,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.qrikkiyomi.core.Backup
 import app.qrikkiyomi.core.CodeKind
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.CreateType
 import app.qrikkiyomi.core.Entry
 import app.qrikkiyomi.core.LedgerEntry
@@ -217,6 +218,41 @@ class RegressionUiTest {
             assertEquals(2, m.ledgers.single().entries.size)
             tap("削除")
             assertEquals(listOf("one"), m.ledgers.single().entries.map { it.rawValue })
+        }
+    }
+
+    @Test
+    fun anInventoryShowsHowManyOfEachAndTakesOneBack() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity {
+                m.applyImport(Backup(emptyList(), listOf(ledger("l", "can", "box", "can"))))
+                m.scanState.ledgerDetailId = "l"
+                m.scanState.ledgerView = LedgerView.DETAIL
+            }
+            waitFor("2個")
+            waitFor("個数をCSVで書き出す")
+            tap("can")
+            tap("この行を削除")
+            tap("削除")
+            assertEquals(listOf("can", "box"), m.ledgers.single().entries.map { it.rawValue })
+            tap("読んだ順")
+            waitFor("CSVで書き出す")
+        }
+    }
+
+    @Test
+    fun aReceptionLedgerHasNoCountsToShow() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity {
+                val once = ledger("l", "ticket").copy(countMode = CountMode.ONCE)
+                m.applyImport(Backup(emptyList(), listOf(once)))
+                m.scanState.ledgerDetailId = "l"
+                m.scanState.ledgerView = LedgerView.DETAIL
+            }
+            waitFor("CSVで書き出す")
+            rule.onNodeWithText("種類ごと").assertDoesNotExist()
         }
     }
 

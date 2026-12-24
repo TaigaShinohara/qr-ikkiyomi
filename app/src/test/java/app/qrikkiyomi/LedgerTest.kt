@@ -118,6 +118,23 @@ class LedgerTest {
     }
 
     @Test
+    fun countCsv_hasOneRowPerContentInTheOrderFirstRead() {
+        val s = session(
+            listOf(
+                entry("4901234567890", t0, "1"), entry("B", t0 + 1, "2"),
+                entry("4901234567890", t0 + 2, "3"),
+            )
+        )
+        assertEquals(listOf("3" to 2, "2" to 1), s.kindCounts().map { it.latest.id to it.count })
+        val lines = LedgerCsv.buildCounts(s).removePrefix("\uFEFF").split("\r\n")
+        assertEquals(LedgerCsv.COUNT_HEADER, lines[0])
+        assertTrue(lines[1].contains("4901234567890") && lines[1].contains(",2,EAN_13,"))
+        assertTrue(lines[2].startsWith("B,1,QR_CODE,"))
+        assertEquals(listOf(""), lines.drop(3))
+        assertTrue(LedgerCsv.fileName(s, counts = true).endsWith("_counts.csv"))
+    }
+
+    @Test
     fun csv_escapesCommasQuotesAndNewlines() {
         val nasty = "he said \"hi, there\"\nbye"
         val s = session(listOf(entry(nasty, t0, "n1")))

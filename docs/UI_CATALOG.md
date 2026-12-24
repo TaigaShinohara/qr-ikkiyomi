@@ -1,6 +1,7 @@
 # UIカタログ：QRいっき読み
 
 - 最終更新：2026-12-24
+- v0.10.0 での変更（2026-12-24）：①**KindCountRow** を追加。台帳の詳細で、種類ごとの個数を示す。②台帳の詳細に「種類ごと／読んだ順」の切り替え（FilterChip）を追加。③文字が大きいとき、未終了の台帳のボタン2つを縦に並べる。
 - v0.9.0 での変更（2026-12-24）：①**CountModeChoice** を追加。数え始める前に1回だけ、数え方を2行（CodeRow）から選ぶ。②**DuplicateChip** を廃止。「個数を数える」での2回目以降は、警告色ではない「2個目」の注記（RowNote）で示す。③開始ボタンは、見つけたコードがあると「この6件から数える」になる。
 - v0.8.0 での追加（2026-12-24、`docs/ONBOARDING.md`）：①初回だけの **OnboardingScreen**。絵は CodeRow・NumberBadge など既存の部品で組み、イラストは使わない。②**ProgressDots**：5つの窓で現在地だけを示す。総数は見せない。③**ChoiceButton**：押すと答えと「次へ」を兼ねる選択肢。どちらもオンボーディング専用。④設定に「使い方を見る」を追加。
 - v0.7.0 での変更（2026-12-23、アート方針 v1.2「番号でつなぐ」）：①**CodeRow** を新設し、結果リスト・LedgerRow・HistoryRow・LedgerSessionRow の骨組みを1つにした。種別は行の中のアイコンで示し、TypeChip の段をなくして3行から2行にした。②**NumberBadge** を新設し、ピンと一覧の番号を同じ部品にした（32dp）。③SessionCounter の件数を72spにし、重複の警告をその右に置いた。④台帳の行の×をなくし、行を開いた先に削除を置いた（確認あり）。台帳の改名と削除は右上のメニューへ。⑤CSVの書き出しを、終了した台帳の主ボタンにした。⑥補助ボタンの文字、スイッチ、ズーム、チップのアイコンを中立色にした。⑦「作る」の QR を左右16dpの内側に収め、貼り付けを入力欄の中へ移した。⑧余白と寸法の規定外の値をなくした。⑨文字を大きくしたとき、ボタンと行が下へ伸びるようにした。
@@ -40,6 +41,7 @@
 | SessionCounter | 連続モードの件数と重複の警告 | `app/src/main/java/app/qrikkiyomi/ui/ScanScreen.kt`（ツールバー直下） | 使用中（v0.5.0 実装） |
 | LedgerRow | 台帳の1行（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
 | LedgerSessionRow | 台帳一覧の1件（名前・開始日時・件数・未終了） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
+| KindCountRow | 種類ごとの個数（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.10.0 新規） |
 | CountModeChoice | 数え方の選択 | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.9.0 新規） |
 | WarningBanner | 安全注意（URL・密度など） | `app/src/main/java/app/qrikkiyomi/ui/Components.kt` | 使用中 |
 | EmptyGuide | 空状態の一文＋次の行動 | `app/src/main/java/app/qrikkiyomi/ui/Components.kt` | 使用中 |
@@ -212,6 +214,13 @@
 - 狙い：どの現場の台帳か、名前と日時で即判る。
 - バリエーション：なし。
 - v0.5.1 変更（minimal 第3回、N3-3）：既定名の台帳では補助行は件数だけ（名前自体が開始日時）。名前を変えた台帳だけ「開始日時 開始 ・ N件」を出す。台帳詳細のメタ行も同じ規則。
+
+### KindCountRow
+
+- 役割：台帳の1種類と、その個数を示す。
+- 使う場面：「個数を数える」台帳の詳細で「種類ごと」を選んでいるとき（初期値）。
+- 使わない場面：連続スキャンの作業中、「同じものは1回だけ」の台帳。
+- 構成：種類のアイコン（IconBadge）＋内容＋右端に「2個」。番号の円は読んだ順を表すので使わない。
 
 ### CountModeChoice
 
