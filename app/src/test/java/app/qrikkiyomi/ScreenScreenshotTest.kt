@@ -3,6 +3,10 @@ package app.qrikkiyomi
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -24,6 +28,7 @@ import app.qrikkiyomi.ui.LibraryScreen
 import app.qrikkiyomi.ui.QrTheme
 import app.qrikkiyomi.ui.ResultContent
 import app.qrikkiyomi.ui.ScanScreen
+import app.qrikkiyomi.ui.DetectionPin
 import app.qrikkiyomi.ui.ScanState
 import app.qrikkiyomi.ui.SettingsScreen
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -491,6 +496,20 @@ class ScreenScreenshotTest {
         shot("light_ledger_detail.png", scanScreenContent(state, ledgers = listOf(session)))
     }
 
+    /** Pins over the camera: counted as rows 12 and 128, and not counted. */
+    @Test
+    fun detection_pins() {
+        val code = DetectedCode(
+            rawValue = "4901234567890", formatName = "EAN_13", kind = CodeKind.TEXT,
+            count = 1, centerX = 0f, centerY = 0f, frameW = 1, frameH = 1,
+        )
+        shot("detection_pins.png") {
+            Row(modifier = Modifier.background(Color.Gray)) {
+                listOf(12, 128, null).forEach { DetectionPin(it, code, opened = false, onClick = null) }
+            }
+        }
+    }
+
     /** The reception form: who came, in order, with no counts. */
     @Test
     fun ledger_detailOnce() {
@@ -532,7 +551,9 @@ class ScreenScreenshotTest {
             entries = List(1234) {
                 LedgerEntry(
                     id = "n-$it", rawValue = "https://example.com/ticket/${it % 1200}",
-                    formatName = "QR_CODE", kind = CodeKind.URL, scannedAt = 1763776860000L,
+                    formatName = "QR_CODE", kind = CodeKind.URL,
+                    // Twelve at a time; the last reading brought ten.
+                    scannedAt = 1763776860000L + it / 12,
                 )
             },
         )

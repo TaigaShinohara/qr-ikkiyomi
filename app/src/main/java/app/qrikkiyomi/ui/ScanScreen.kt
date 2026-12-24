@@ -717,11 +717,18 @@ fun ScanScreen(
     fun ledgerFeed(reads: List<DetectedCode>) {
         val sessionId = state.activeSessionId ?: return
         if (state.continuousPaused || reads.isEmpty()) return
+        // One time for all of them: they are taken back together, too.
+        val now = System.currentTimeMillis()
         val result = LedgerFeedResult.of(
             reads.map { d ->
                 onLedgerAdd(
                     sessionId,
-                    LedgerEntry(rawValue = d.rawValue, formatName = d.formatName, kind = d.kind),
+                    LedgerEntry(
+                        rawValue = d.rawValue,
+                        formatName = d.formatName,
+                        kind = d.kind,
+                        scannedAt = now,
+                    ),
                 )
             }
         )
@@ -1088,7 +1095,7 @@ fun ScanScreen(
                             val py = offY + d.centerY * scale
                             val pinSizePx = with(density) { QrSize.touch.toPx() } // pin touch box (DetectionPin)
                             DetectionPin(
-                                index = index,
+                                number = index + 1,
                                 d = d,
                                 opened = state.openedRaw == d.rawValue,
                                 modifier = Modifier.offset {
@@ -1408,6 +1415,7 @@ fun ScanScreen(
 
                 // Detection pins (catalog: DetectionPin)
                 val density = LocalDensity.current
+                val rowNumbers = remember(activeSession?.entries) { activeSession?.rowNumbers().orEmpty() }
                 detections.forEachIndexed { index, d ->
                     if (d.centerX >= 0 && d.frameW > 0 && viewSize.width > 0) {
                         val scale = max(
@@ -1432,7 +1440,9 @@ fun ScanScreen(
                         val py = offY + d.centerY * scale
                         val pinSizePx = with(density) { QrSize.touch.toPx() } // pin touch box (DetectionPin)
                         DetectionPin(
-                            index = index,
+                            // While counting, the number is the one the
+                            // ledger below gives it.
+                            number = if (state.continuousMode) rowNumbers[d.rawValue] else index + 1,
                             d = d,
                             opened = state.openedRaw == d.rawValue,
                             modifier = Modifier.offset {
@@ -1997,8 +2007,9 @@ private fun foundLabel(detections: List<DetectedCode>): String {
  * the pin by that box.
  */
 @Composable
-private fun DetectionPin(
-    index: Int,
+internal fun DetectionPin(
+    /** Null while counting: this code is not in the ledger. */
+    number: Int?,
     d: DetectedCode,
     opened: Boolean,
     modifier: Modifier = Modifier,
@@ -2016,15 +2027,25 @@ private fun DetectionPin(
             )
             .clearAndSetSemantics {
                 contentDescription =
-                    "${index + 1}番目 ${d.kind.label} ${RowText.title(d.rawValue, d.kind)}" +
+                    (if (number != null) "${number}番目" else "数に入っていません") +
+                    " ${d.kind.label} ${RowText.title(d.rawValue, d.kind)}" +
                     if (d.count > 1) " ${d.count}個" else ""
             },
         contentAlignment = Alignment.Center,
     ) {
-        NumberBadge(
-            index + 1,
-            modifier = if (opened) Modifier.border(2.dp, Color.White, CircleShape) else Modifier,
-        )
+        if (number != null) {
+            NumberBadge(
+                number,
+                modifier = if (opened) Modifier.border(2.dp, Color.White, CircleShape) else Modifier,
+            )
+        } else {
+            // Seen, but an empty place where the number would be.
+            Box(
+                modifier = Modifier.size(QrSize.badge).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .border(2.dp, Color.White, CircleShape),
+            )
+        }
     }
 }
 
@@ -2051,6 +2072,7 @@ private fun SessionCounter(
     val count = session?.entries?.size ?: 0
     val kinds = remember(session?.entries) { session?.distinctCount() ?: 0 }
     val countLabel = remember(session?.entries) { session?.countLabel() ?: "0件" }
+    val undoSize = remember(session?.entries) { session?.takeIf { count > 0 }?.lastReadSize() ?: 1 }
     // Four digits, or large text, take the whole width.
     val warningBelow = count >= 1000 || isLargeText()
     Column(
@@ -2117,7 +2139,8 @@ private fun SessionCounter(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             SecondaryActionButton(
-                "1件戻す",
+                // It says how many go: what was read together goes together.
+                "${undoSize}件戻す",
                 onClick = onUndo,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 enabled = count > 0,

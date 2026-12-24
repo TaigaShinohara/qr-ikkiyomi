@@ -276,7 +276,12 @@ class RegressionUiTest {
             waitFor("一時停止")
             assertTrue(m.scanState.continuousMode)
             assertFalse(m.scanState.imageMode)
-            return m.ledgers.single().entries.map { it.rawValue }
+            val counted = m.ledgers.single().entries.map { it.rawValue }
+            // What came in together goes back together.
+            tap("${counted.size}件戻す")
+            waitFor("1件戻す")
+            assertTrue(m.ledgers.single().entries.isEmpty())
+            return counted
         }
     }
 

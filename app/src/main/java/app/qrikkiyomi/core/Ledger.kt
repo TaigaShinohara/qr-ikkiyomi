@@ -73,6 +73,18 @@ data class LedgerSession(
         return entries.map { e -> (seen[e.rawValue] ?: 0).plus(1).also { seen[e.rawValue] = it } }
     }
 
+    /** The row number of each content's latest read, as the list shows it. */
+    fun rowNumbers(): Map<String, Int> =
+        entries.withIndex().associate { (index, e) -> e.rawValue to index + 1 }
+
+    /**
+     * How many rows the latest reading added. What is read together carries
+     * one time, so this also holds after a restart.
+     */
+    fun lastReadSize(): Int = entries.takeLastWhile { it.scannedAt == entries.last().scannedAt }.size
+
+    fun withoutLastRead(): LedgerSession = copy(entries = entries.dropLast(lastReadSize()))
+
     /** How often each content was read, in the order they were first read. */
     fun kindCounts(): List<KindCount> =
         entries.groupBy { it.rawValue }.values.map { KindCount(latest = it.last(), count = it.size) }

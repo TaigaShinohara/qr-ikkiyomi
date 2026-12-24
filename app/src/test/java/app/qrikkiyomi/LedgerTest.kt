@@ -118,6 +118,24 @@ class LedgerTest {
     }
 
     @Test
+    fun rowNumbers_pointAtTheLatestRowOfEachContent() {
+        val s = session(listOf(entry("A", t0, "1"), entry("B", t0 + 1, "2"), entry("A", t0 + 2, "3")))
+        assertEquals(mapOf("A" to 3, "B" to 2), s.rowNumbers())
+    }
+
+    @Test
+    fun undo_takesBackEverythingReadTogether() {
+        val s = session(
+            listOf(entry("A", t0, "1"), entry("B", t0 + 5, "2"), entry("C", t0 + 5, "3")),
+        )
+        assertEquals(2, s.lastReadSize())
+        val once = s.withoutLastRead()
+        assertEquals(listOf("A"), once.entries.map { it.rawValue })
+        assertTrue(once.withoutLastRead().entries.isEmpty())
+        assertEquals(0, session(emptyList()).withoutLastRead().lastReadSize())
+    }
+
+    @Test
     fun countCsv_hasOneRowPerContentInTheOrderFirstRead() {
         val s = session(
             listOf(
