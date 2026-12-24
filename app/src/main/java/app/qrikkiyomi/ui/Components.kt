@@ -325,6 +325,7 @@ fun CodeRow(
     badge: @Composable () -> Unit,
     note: @Composable () -> Unit,
     trailingStays: Boolean = false,
+    titleLines: Int = 1,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val below = !trailingStays && isLargeText()
@@ -340,7 +341,7 @@ fun CodeRow(
                 title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                maxLines = titleLines,
                 overflow = TextOverflow.Ellipsis,
             )
             note()
@@ -362,12 +363,12 @@ fun isLargeText(): Boolean = LocalDensity.current.fontScale > 1.3f
 
 /** A quiet line of a [CodeRow]. */
 @Composable
-fun RowNote(text: String, modifier: Modifier = Modifier) {
+fun RowNote(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )

@@ -2,8 +2,10 @@ package app.qrikkiyomi
 
 import app.qrikkiyomi.core.CodeKind
 import app.qrikkiyomi.core.CountMode
+import app.qrikkiyomi.core.KindCount
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerCsv
+import app.qrikkiyomi.core.LedgerDiff
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.defaultLedgerName
@@ -133,6 +135,21 @@ class LedgerTest {
         assertEquals(listOf("A"), once.entries.map { it.rawValue })
         assertTrue(once.withoutLastRead().entries.isEmpty())
         assertEquals(0, session(emptyList()).withoutLastRead().lastReadSize())
+    }
+
+    @Test
+    fun diffFrom_countsWhatIsMissingAndWhatIsNew() {
+        fun ledger(vararg raws: String) = session(raws.mapIndexed { i, r -> entry(r, t0 + i) })
+        fun List<KindCount>.pairs() = map { it.latest.rawValue to it.count }
+        val before = ledger("A", "A", "A", "B", "C")
+        val now = ledger("A", "C", "D")
+        assertEquals(listOf("A" to 2, "B" to 1), now.diffFrom(before).missing.pairs())
+        assertEquals(listOf("D" to 1), now.diffFrom(before).extra.pairs())
+        assertEquals(LedgerDiff(emptyList(), emptyList()), now.diffFrom(now))
+        // A list of who is expected has no numbers to compare.
+        val once = now.copy(countMode = CountMode.ONCE).diffFrom(before)
+        assertEquals(listOf("B" to 1), once.missing.pairs())
+        assertEquals(listOf("D" to 1), once.extra.pairs())
     }
 
     @Test

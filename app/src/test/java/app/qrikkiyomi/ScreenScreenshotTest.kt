@@ -19,6 +19,7 @@ import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.ui.CountModeContent
+import app.qrikkiyomi.ui.LedgerCompareContent
 import app.qrikkiyomi.ui.CreateScreen
 import app.qrikkiyomi.ui.CreateState
 import app.qrikkiyomi.ui.DetectedCode
@@ -290,6 +291,26 @@ class ScreenScreenshotTest {
     fun light_count_modeChoice() {
         shot("light_count_mode_choice.png") { CountModeContent(onChoose = {}) }
     }
+
+    /** This month's inventory next to last month's: what has to be found. */
+    private fun compareShot(name: String) {
+        val before = ledgerFixture().copy(name = "先月の棚卸し")
+        val now = before.copy(
+            id = "now",
+            entries = listOf(
+                before.entries.first(),
+                before.entries.first().copy(id = "new", rawValue = "4909876543210", kind = CodeKind.TEXT, formatName = "EAN_13"),
+            ),
+        )
+        shot(name) { LedgerCompareContent(now, listOf(before), before, onChoose = {}) }
+    }
+
+    @Test
+    fun ledger_compare() = compareShot("ledger_diff.png")
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-night", fontScale = 2f)
+    fun large_text_ledger_compare() = compareShot("large_text_ledger_diff.png")
 
     /** Phase 2: the ledger book — one finished, one unfinished session. */
     @Test
