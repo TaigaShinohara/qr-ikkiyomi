@@ -1,18 +1,11 @@
 package app.qrikkiyomi
 
-import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.os.Looper
-import android.view.ViewGroup
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.snapshots.Snapshot
-import androidx.test.core.app.ActivityScenario
 import app.qrikkiyomi.core.CodeKind
 import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.CreateType
@@ -35,12 +28,9 @@ import app.qrikkiyomi.ui.ScanState
 import app.qrikkiyomi.ui.SettingsScreen
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
-import java.time.Duration
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -209,28 +199,7 @@ class ScreenScreenshotTest {
                 )
             )
         }
-        // The pins need the measured size of the picture, so they come one
-        // frame later. When tests share a JVM the change of size may never
-        // be announced, so it is sent by hand before the picture is taken.
-        val app = RuntimeEnvironment.getApplication()
-        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
-        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
-            scenario.onActivity {
-                it.setContent {
-                    QrTheme {
-                        Surface(color = MaterialTheme.colorScheme.background) { scanScreenContent(state)() }
-                    }
-                }
-            }
-            val looper = shadowOf(Looper.getMainLooper())
-            looper.idleFor(Duration.ofMillis(100))
-            Snapshot.sendApplyNotifications()
-            looper.idleFor(Duration.ofMillis(100))
-            scenario.onActivity {
-                it.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-                    .captureRoboImage(File("src/test/screenshots/scan_image_mode.png"))
-            }
-        }
+        shot("scan_image_mode.png", scanScreenContent(state))
     }
 
     /**
