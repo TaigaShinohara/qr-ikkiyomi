@@ -184,7 +184,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return outcome
     }
 
-    fun undoLastRead(id: String) = updateLedger(id) { it.copy(entries = it.entries.dropLast(1)) }
+    fun undoLastRead(id: String) = updateLedger(id) { it.withoutLastRead() }
 
     fun deleteLedgerEntry(id: String, entryId: String) =
         updateLedger(id) { s -> s.copy(entries = s.entries.filterNot { it.id == entryId }) }
