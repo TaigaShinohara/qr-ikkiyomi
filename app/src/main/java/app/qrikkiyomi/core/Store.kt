@@ -232,6 +232,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("vibrateOnDetect", true)
         set(v) { prefs.edit().putBoolean("vibrateOnDetect", v).apply() }
 
+    /** Beep when a code is read. Off unless asked for: most places are quiet. */
+    var soundOnDetect: Boolean
+        get() = prefs.getBoolean("soundOnDetect", false)
+        set(v) { prefs.edit().putBoolean("soundOnDetect", v).apply() }
+
     /** Days after which scanned history is pruned at startup; 0 = never (FR-LIB-02). */
     var autoDeleteDays: Int
         get() = prefs.getInt("autoDeleteDays", 0)

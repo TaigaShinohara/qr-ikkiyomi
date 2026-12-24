@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
                 var autoSaveOnDetect by remember { mutableStateOf(store.autoSaveOnDetect) }
                 var autoCopy by remember { mutableStateOf(store.autoCopyOnDetect) }
                 var vibrate by remember { mutableStateOf(store.vibrateOnDetect) }
+                var sound by remember { mutableStateOf(store.soundOnDetect) }
                 var autoDeleteDays by remember { mutableStateOf(store.autoDeleteDays) }
                 var multiHintDone by remember { mutableStateOf(store.multiHintDone) }
                 var cameraRequested by remember { mutableStateOf(store.cameraPermissionRequested) }
@@ -231,6 +232,7 @@ class MainActivity : ComponentActivity() {
                                 autoSaveOnDetect = autoSaveOnDetect,
                                 autoCopyOnDetect = autoCopy,
                                 vibrateOnDetect = vibrate,
+                                soundOnDetect = sound,
                                 multiHintDone = multiHintDone,
                                 countFirst = store.countFirst,
                                 onMultiHintDone = {
@@ -300,6 +302,11 @@ class MainActivity : ComponentActivity() {
                                 onToggleVibrate = { v ->
                                     vibrate = v
                                     store.vibrateOnDetect = v
+                                },
+                                soundOnDetect = sound,
+                                onToggleSound = { v ->
+                                    sound = v
+                                    store.soundOnDetect = v
                                 },
                                 warnOnLedgerDuplicate = warnDuplicate,
                                 onToggleWarnOnLedgerDuplicate = { v ->

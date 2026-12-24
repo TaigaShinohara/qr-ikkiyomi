@@ -4,6 +4,7 @@ import app.qrikkiyomi.ui.DetectedCode
 import android.graphics.Bitmap
 import android.content.Context
 import android.content.Intent
+import android.media.ToneGenerator
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.runtime.snapshots.Snapshot
@@ -45,6 +46,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToneGenerator
 import java.io.File
 
 /** v0.6.0: defects of v0.5.4 that need the real Activity, or real files. */
@@ -374,6 +376,34 @@ class RegressionUiTest {
             waitFor("足りない 2件")
             waitFor("増えた 1件")
         }
+    }
+
+    @Test
+    fun aReadIsSilentUnlessTheSoundIsTurnedOn() {
+        ShadowToneGenerator.reset()
+        addPicture(CountMode.EACH, "台帳に3件足す")
+        assertEquals(emptyList<Int>(), ShadowToneGenerator.getPlayedTones().map { it.type() })
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            assertFalse(Store(context).soundOnDetect)
+            tap("設定")
+            rule.onNodeWithContentDescription("検出時に音を鳴らす").performScrollTo().performClick()
+            rule.waitForIdle()
+            assertTrue(Store(context).soundOnDetect)
+        }
+        val beep = ToneGenerator.TONE_PROP_BEEP
+        assertEquals(listOf(beep), ShadowToneGenerator.getPlayedTones().map { it.type() })
+    }
+
+    @Test
+    fun aReadIsHeardOnceTheSoundIsOn() {
+        Store(context).soundOnDetect = true
+        ShadowToneGenerator.reset()
+        addPicture(CountMode.EACH, "台帳に3件足す")
+        // Three rows, one read.
+        assertEquals(
+            listOf(ToneGenerator.TONE_PROP_BEEP),
+            ShadowToneGenerator.getPlayedTones().map { it.type() },
+        )
     }
 
     @Test
