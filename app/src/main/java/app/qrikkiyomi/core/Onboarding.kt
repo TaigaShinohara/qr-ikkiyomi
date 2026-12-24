@@ -34,7 +34,7 @@ object Onboarding {
         (page == OnboardingPage.VALUE_FIRST) == (focus == OnboardingFocus.COUNT)
 
     fun text(page: OnboardingPage, focus: OnboardingFocus?): OnboardingText = when (page) {
-        OnboardingPage.HOOK -> OnboardingText("並んだコードを、一気に読む")
+        OnboardingPage.HOOK -> OnboardingText("かざせば、\n数え終わっている")
         OnboardingPage.CHOICE -> OnboardingText("いちばん困っているのは、\nどれですか")
         OnboardingPage.MATCH -> when (focus) {
             OnboardingFocus.READ ->
