@@ -63,7 +63,7 @@ adb logcat -c || true
 
 echo "== オンボーディングから、カメラの許可まで"
 adb shell am start -W -n "$PKG/.MainActivity"
-expect "並んだコードを、"
+expect "かざせば、"
 shot 00_onboarding_1
 tap "次へ"
 tap "件数が分からなくなる"
