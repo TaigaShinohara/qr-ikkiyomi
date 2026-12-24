@@ -17,13 +17,9 @@ import java.util.UUID
  *
  * Decisions taken where the spec was silent (recorded in
  * docs/PHASE2_2026-11-27.md):
- * - A duplicate read is KEPT as its own row (an inventory count is a
- *   count of scans — the same EAN on ten items is ten rows), and is
- *   made to stand out: the scan itself warns (vibration + banner,
- *   §2.3) and every row whose content occurs more than once carries
- *   a 重複 marker in the list and in the CSV. At a reception desk the
- *   warning is the "already checked in" signal, and the row can be
- *   removed on the spot （直近の取り消し／個別削除）.
+ * - What a repeated read means depends on the work, so it is chosen when
+ *   a session starts ([CountMode], v0.9.0): an inventory adds a row, a
+ *   reception desk is warned and the count stays as it is.
  * - Ledger scans are NOT written to the library history （宝箱）.
  *   The ledger is the record of the work; flooding the personal
  *   history with hundreds of work scans is exactly the "宝箱が汚れる"
@@ -43,6 +39,15 @@ data class LedgerEntry(
     val scannedAt: Long = System.currentTimeMillis(),
 )
 
+/** What reading the same content again does to a session. */
+enum class CountMode {
+    /** 個数を数える: every read is a row (ten items, ten rows). */
+    EACH,
+
+    /** 同じものは1回だけ: a repeat is announced and not added. */
+    ONCE,
+}
+
 /** One stretch of continuous scanning, start to finish. */
 data class LedgerSession(
     val id: String = UUID.randomUUID().toString(),
@@ -51,16 +56,19 @@ data class LedgerSession(
     /** Null while the session is still open (in progress or interrupted). */
     val endedAt: Long? = null,
     val entries: List<LedgerEntry> = emptyList(),
+    /** Sessions saved before v0.9.0 kept every read, which is EACH. */
+    val countMode: CountMode = CountMode.EACH,
 ) {
     val isOpen: Boolean get() = endedAt == null
 
     /** True when [rawValue] already has a row in this session. */
     fun contains(rawValue: String): Boolean = entries.any { it.rawValue == rawValue }
 
-    /** Contents that occur more than once — the rows that must stand out. */
-    fun duplicateRaws(): Set<String> =
-        entries.groupingBy { it.rawValue }.eachCount()
-            .filterValues { it > 1 }.keys
+    /** For each row, which read of its content it is: 1 for the first. */
+    fun occurrences(): List<Int> {
+        val seen = HashMap<String, Int>()
+        return entries.map { e -> (seen[e.rawValue] ?: 0).plus(1).also { seen[e.rawValue] = it } }
+    }
 
     /**
      * v0.6.0: how many different contents were read. The row count
@@ -77,8 +85,7 @@ data class LedgerSession(
 
     /**
      * True when an earlier row (in scan order) already holds the same
-     * content — i.e. this row is a 2nd-or-later occurrence. This is
-     * the per-row 重複 marker used by the list and the CSV.
+     * content — i.e. this row is a 2nd-or-later occurrence.
      */
     fun isRepeat(entry: LedgerEntry): Boolean {
         val idx = entries.indexOfFirst { it.id == entry.id }
@@ -87,21 +94,19 @@ data class LedgerSession(
     }
 }
 
-/** The outcome of feeding one freshly-read code into a session. */
+/** The outcome of feeding one freshly-read code; DUPLICATE was not added. */
 enum class LedgerAddOutcome { ADDED, DUPLICATE }
 
 /**
- * Returns the session with [entry] appended, plus whether it was a
- * duplicate of an earlier row. Pure, so the rule is unit-testable.
+ * Returns the session with [entry] appended, or unchanged when its
+ * [CountMode] does not count a repeat. Pure, so the rule is unit-testable.
  */
-fun LedgerSession.withScan(entry: LedgerEntry): Pair<LedgerSession, LedgerAddOutcome> {
-    val outcome = if (contains(entry.rawValue)) {
-        LedgerAddOutcome.DUPLICATE
+fun LedgerSession.withScan(entry: LedgerEntry): Pair<LedgerSession, LedgerAddOutcome> =
+    if (countMode == CountMode.ONCE && contains(entry.rawValue)) {
+        this to LedgerAddOutcome.DUPLICATE
     } else {
-        LedgerAddOutcome.ADDED
+        copy(entries = entries + entry) to LedgerAddOutcome.ADDED
     }
-    return copy(entries = entries + entry) to outcome
-}
 
 /** The automatic name a new session starts with: "11/27 14:52 の台帳". */
 fun defaultLedgerName(startedAt: Long): String =
@@ -139,6 +144,7 @@ fun LedgerSession.toJson(): JSONObject = JSONObject().apply {
     put("name", name)
     put("startedAt", startedAt)
     if (endedAt != null) put("endedAt", endedAt) else put("endedAt", JSONObject.NULL)
+    put("countMode", countMode.name)
     val arr = JSONArray()
     entries.forEach { arr.put(it.toJson()) }
     put("entries", arr)
@@ -160,6 +166,8 @@ fun ledgerSessionFromJson(o: JSONObject): LedgerSession {
         startedAt = o.optLong("startedAt", 0L),
         endedAt = if (o.isNull("endedAt")) null else o.optLong("endedAt").takeIf { it > 0 },
         entries = list,
+        countMode = CountMode.entries.firstOrNull { it.name == o.optString("countMode") }
+            ?: CountMode.EACH,
     )
 }
 

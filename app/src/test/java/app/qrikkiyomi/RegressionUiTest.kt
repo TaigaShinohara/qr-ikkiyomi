@@ -1,5 +1,7 @@
 package app.qrikkiyomi
 
+import app.qrikkiyomi.ui.DetectedCode
+import android.graphics.Bitmap
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -217,6 +219,38 @@ class RegressionUiTest {
             assertEquals(listOf("one"), m.ledgers.single().entries.map { it.rawValue })
         }
     }
+
+    private fun detected(raw: String, count: Int = 1) = DetectedCode(
+        rawValue = raw, formatName = "QR_CODE", kind = CodeKind.TEXT, count = count,
+        centerX = 10f, centerY = 10f, frameW = 100, frameH = 100,
+    )
+
+    /** What was found in a picture is counted from there, without re-reading. */
+    private fun countFromPicture(mode: String): List<String> {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity {
+                m.scanState.imageBitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+                m.scanState.imageMode = true
+                m.scanState.detections.addAll(listOf(detected("a"), detected("b", count = 2)))
+            }
+            tap("この3件から数える")
+            assertTrue(m.ledgers.isEmpty())
+            tap(mode)
+            waitFor("一時停止")
+            assertTrue(m.scanState.continuousMode)
+            assertFalse(m.scanState.imageMode)
+            return m.ledgers.single().entries.map { it.rawValue }
+        }
+    }
+
+    @Test
+    fun countingEachStartsWithEveryCopyFound() =
+        assertEquals(listOf("a", "b", "b"), countFromPicture("個数を数える"))
+
+    @Test
+    fun countingOnceStartsWithEachContentFound() =
+        assertEquals(listOf("a", "b"), countFromPicture("同じものは1回だけ"))
 
     @Test
     fun backDuringContinuousScanAsksBeforeEnding() {

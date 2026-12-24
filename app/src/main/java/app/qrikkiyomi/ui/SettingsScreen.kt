@@ -148,7 +148,7 @@ fun SettingsScreen(
                 // with 検出時に振動 (round 1, T4), the label is the
                 // whole fact; the old line only restated it with the
                 // delivery channels spelled out.
-                Text("連続スキャンで重複を警告", style = MaterialTheme.typography.bodyLarge)
+                Text("連続スキャンで読み済みを知らせる", style = MaterialTheme.typography.bodyLarge)
             }
             QrSwitch(checked = warnOnLedgerDuplicate, onCheckedChange = onToggleWarnOnLedgerDuplicate)
         }

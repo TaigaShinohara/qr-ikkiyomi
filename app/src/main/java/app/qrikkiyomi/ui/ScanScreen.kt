@@ -126,6 +126,7 @@ import app.qrikkiyomi.core.AppearanceTracker
 import app.qrikkiyomi.core.AutoCopy
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.CodeKind
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.Entry
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
@@ -238,6 +239,9 @@ class ScanState {
     /** Phase 2: which ledger sub-view covers the scan tab. */
     var ledgerView by mutableStateOf(LedgerView.HIDDEN)
     var ledgerDetailId by mutableStateOf<String?>(null)
+    /** v0.9.0: what was in view when counting was asked for — it is what
+     * the ledger starts with. Non-null while the count mode is chosen. */
+    var countStart by mutableStateOf<List<DetectedCode>?>(null)
     var fromImageNote by mutableStateOf<String?>(null)
     /** R2-1: while true, the still image (not the live camera) is shown
      * and its results are never overwritten by camera analysis. */
@@ -513,7 +517,7 @@ fun ScanScreen(
     ledgers: List<LedgerSession>,
     activeSession: LedgerSession?,
     warnOnLedgerDuplicate: Boolean,
-    onLedgerStart: () -> String,
+    onLedgerStart: (CountMode) -> String,
     onLedgerAdd: (String, LedgerEntry) -> LedgerAddOutcome,
     onLedgerUndoLast: (String) -> Unit,
     onLedgerDeleteEntry: (String, String) -> Unit,
@@ -703,9 +707,9 @@ fun ScanScreen(
      * Feeds freshly-appeared codes into the active ledger, in the
      * order they appeared, and gives the read a body-level answer:
      * one short vibration for a new code, the stronger duplicate
-     * pattern + the counter's warning state for a repeat (§2.3 —
-     * the warning is what a reception desk actually needs from a
-     * second read of the same ticket). While paused, nothing is fed.
+     * pattern + the counter's warning state for a repeat that the
+     * session does not count (CountMode.ONCE). While paused, nothing
+     * is fed.
      * Ledger scans never touch the library history: the ledger is
      * the record (see core/Ledger.kt).
      */
@@ -724,13 +728,21 @@ fun ScanScreen(
         state.lastLedgerDuplicate = duplicate
         when {
             duplicate && warnOnLedgerDuplicate -> vibrateDuplicate(context)
-            vibrateOnDetect -> vibrateOnce(context)
+            result.added > 0 && vibrateOnDetect -> vibrateOnce(context)
         }
     }
 
-    fun startLedger() {
+    /** Starts counting with [found], the codes the user was looking at. */
+    fun startLedger(mode: CountMode, found: List<DetectedCode>) {
         if (countFirst && !multiHintDone) onMultiHintDone()
-        state.enterContinuousMode(onLedgerStart())
+        val fromImage = state.imageMode
+        state.imageMode = false
+        state.imageBitmap = null
+        state.enterContinuousMode(onLedgerStart(mode))
+        val counts = found.associate { it.rawValue to countedCopies(it, mode) }
+        // A picture's codes are not in front of the camera.
+        if (!fromImage) state.ledgerReads.startFrom(counts)
+        ledgerFeed(found.flatMap { d -> List(counts.getValue(d.rawValue)) { d } })
     }
 
     fun endLedger() {
@@ -815,7 +827,8 @@ fun ScanScreen(
             // set: how many copies, and since when a code has been gone.
             val byRaw = list.associateBy { it.rawValue }
             val reads = state.ledgerReads.onFrame(
-                list.associate { it.rawValue to it.count }, SystemClock.elapsedRealtime(),
+                list.associate { it.rawValue to countedCopies(it, activeSession?.countMode) },
+                SystemClock.elapsedRealtime(),
             )
             ledgerFeed(reads.mapNotNull { byRaw[it] })
         } else {
@@ -1443,7 +1456,7 @@ fun ScanScreen(
                     ) {
                         Text(
                             if (countFirst) {
-                                "「連続スキャンを開始」で数えます"
+                                "下のボタンで数え始めます"
                             } else {
                                 "複数のQRも一度に読めます"
                             },
@@ -1773,7 +1786,15 @@ fun ScanScreen(
                 },
                 onEnd = { endLedger() },
             )
-        } else if (!imageModeActive) {
+        } else if (imageModeActive) {
+            if (detections.isNotEmpty()) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    PrimaryActionButton(countFromLabel(detections), enabled = !state.imageScanning) {
+                        state.countStart = detections.toList()
+                    }
+                }
+            }
+        } else {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1781,9 +1802,9 @@ fun ScanScreen(
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     PrimaryActionButton(
-                        "連続スキャンを開始",
+                        countFromLabel(detections),
                         enabled = hasPermission && !cameraFailed,
-                    ) { startLedger() }
+                    ) { state.countStart = detections.toList() }
                 }
                 SecondaryActionButton(
                     "台帳（${ledgers.size}）",
@@ -1810,7 +1831,11 @@ fun ScanScreen(
             Column(modifier = Modifier.weight(3f)) {
                 if (session == null || session.entries.isEmpty()) {
                     Text(
-                        "コードにかざすと、読んだ順にここへ溜まります",
+                        if (session?.countMode == CountMode.ONCE) {
+                            "かざすと数えます。同じものは1回だけです"
+                        } else {
+                            "かざすと数えます。同じ商品も足します"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth()
@@ -1915,6 +1940,15 @@ fun ScanScreen(
         )
     }
 
+    state.countStart?.let { found ->
+        ModalBottomSheet(onDismissRequest = { state.countStart = null }) {
+            CountModeContent(onChoose = { mode ->
+                state.countStart = null
+                startLedger(mode, found)
+            })
+        }
+    }
+
     if (state.selected != null) {
         ModalBottomSheet(onDismissRequest = { state.selected = null }) {
             ResultContent(
@@ -1935,6 +1969,14 @@ fun ScanScreen(
         }
     }
 }
+
+/** How many of the copies in view count: one, where a repeat does not. */
+private fun countedCopies(d: DetectedCode, mode: CountMode?): Int =
+    if (mode == CountMode.ONCE) 1 else d.count
+
+/** The way into counting: it takes along what is already found. */
+private fun countFromLabel(detections: List<DetectedCode>): String =
+    if (detections.isEmpty()) "連続スキャンを開始" else "この${detections.sumOf { it.count }}件から数える"
 
 /** How many codes were found, counted the way a ledger counts them. */
 private fun foundLabel(detections: List<DetectedCode>): String {
@@ -1981,7 +2023,7 @@ private fun DetectionPin(
     }
 }
 
-private const val DUPLICATE_WARNING = "この台帳で読み済みです"
+private const val DUPLICATE_WARNING = "読み済みです。数に入れていません"
 
 /**
  * Catalog: SessionCounter — the continuous mode's home base, fixed under

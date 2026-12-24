@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import app.qrikkiyomi.core.Backup
 import app.qrikkiyomi.core.CreateType
 import app.qrikkiyomi.core.Entry
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
@@ -169,9 +170,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         persistLedgers()
     }
 
-    fun startLedger(): String {
+    fun startLedger(mode: CountMode = CountMode.EACH): String {
         val now = System.currentTimeMillis()
-        val session = LedgerSession(name = defaultLedgerName(now), startedAt = now)
+        val session = LedgerSession(name = defaultLedgerName(now), startedAt = now, countMode = mode)
         ledgers.add(0, session)
         persistLedgers()
         return session.id
