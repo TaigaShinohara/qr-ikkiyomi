@@ -37,4 +37,4 @@ main への変更と PR では、同じ検証を GitHub Actions が実行しま�
 
 検証の詳細は [docs/VERIFICATION.md](docs/VERIFICATION.md)、仕様は [docs/MVP_SPEC.md](docs/MVP_SPEC.md) を参照。
 
-現在のバージョン：0.12.0
+現在のバージョン：0.13.0

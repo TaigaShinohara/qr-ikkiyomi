@@ -57,6 +57,24 @@ tap() {
   sleep 1
 }
 
+# 端末の画像選択で、見本の写真を選ぶ。Android の版により、ファイル名か
+# 撮影日の読み上げ名で並ぶ。
+pick_photo() {
+  local at
+  for _ in $(seq 1 20); do
+    at=$(screen | tr '>' '\n' | grep -E 'text="qr\.png"|content-desc="(Photo taken|Media item|Image)' | head -1 |
+      sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/' || true)
+    if [ -n "$at" ]; then
+      # shellcheck disable=SC2086
+      set -- $at
+      adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+      return
+    fi
+    sleep 1
+  done
+  expect "qr.png"
+}
+
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$OUT/smoke.apk"
 adb logcat -c || true
@@ -112,6 +130,21 @@ adb shell input text 3
 tap "決める"
 expect "あと3件"
 shot 02_ledger_target
+
+echo "== 数えている途中の台帳に、写真から足す"
+# 見本画像の中の QR（https://bit.ly/3AbCdEf）。
+adb push app/src/test/screenshots/result_short_url.png /sdcard/Download/qr.png >/dev/null
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE \
+  -d file:///sdcard/Download/qr.png >/dev/null
+sleep 2
+tap "画像から読む"
+pick_photo
+expect "台帳に1件足す"
+shot 02_ledger_picture
+tap "台帳に1件足す"
+expect "あと2件"
+expect "一時停止"
+shot 02_ledger_picture_added
 adb shell input keyevent 4
 expect "連続スキャンを終了しますか"
 tap "終了"

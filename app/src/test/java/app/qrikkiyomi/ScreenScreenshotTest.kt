@@ -171,6 +171,26 @@ class ScreenScreenshotTest {
     /** Image mode: the still image, its pins, and the result list below. */
     @Test
     fun scan_imageModeWithDetections() {
+        shot("scan_image_mode.png", scanScreenContent(imageModeFixture()))
+    }
+
+    /** The same picture while counting: one of its codes is already read. */
+    @Test
+    fun scan_ledgerPicture() {
+        val session = receptionFixture().run {
+            copy(entries = entries + entries.first().copy(id = "p", rawValue = "https://example.com/first"))
+        }
+        val state = imageModeFixture().apply {
+            continuousMode = true
+            activeSessionId = session.id
+        }
+        shot(
+            "scan_ledger_picture.png",
+            scanScreenContent(state, ledgers = listOf(session), activeSession = session),
+        )
+    }
+
+    private fun imageModeFixture(): ScanState {
         val bitmap = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888)
         Canvas(bitmap).apply {
             drawColor(0xFFDDDDDD.toInt())
@@ -178,7 +198,7 @@ class ScreenScreenshotTest {
             drawRect(150f, 120f, 350f, 320f, paint)
             drawRect(480f, 300f, 640f, 460f, paint)
         }
-        val state = ScanState().apply {
+        return ScanState().apply {
             imageMode = true
             imageBitmap = bitmap
             // v0.4.3 (MINIMAL N-1): the real flow no longer sets a
@@ -205,7 +225,6 @@ class ScreenScreenshotTest {
                 )
             )
         }
-        shot("scan_image_mode.png", scanScreenContent(state))
     }
 
     /**

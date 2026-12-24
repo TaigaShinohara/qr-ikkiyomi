@@ -263,7 +263,9 @@ class ScanState {
         openedRaw = null
         fromImageNote = null
         appearanceTracker.reset()
-        ledgerReads.reset()
+        // While counting, what is in front of the camera stays counted: a
+        // look at a picture must not make it a new read.
+        if (!continuousMode) ledgerReads.reset()
     }
 
     fun enterContinuousMode(sessionId: String) {
@@ -273,6 +275,7 @@ class ScanState {
         lastLedgerDuplicate = false
         ledgerView = LedgerView.HIDDEN
         clearDetections()
+        ledgerReads.reset()
     }
 
     /** Stops feeding the ledger; the session itself is left as it is. */
@@ -684,7 +687,8 @@ fun ScanScreen(
     }
 
     fun saveAppeared(fresh: List<DetectedCode>) {
-        if (!autoSaveOnDetect) return
+        // A picture for the ledger is ledger work, too: not history.
+        if (!autoSaveOnDetect || state.continuousMode) return
         fresh.forEach { onScanned(entryOf(it)) }
     }
 
@@ -710,14 +714,14 @@ fun ScanScreen(
      * order they appeared, and gives the read a body-level answer:
      * one short vibration for a new code, the stronger duplicate
      * pattern + the counter's warning state for a repeat that the
-     * session does not count (CountMode.ONCE). While paused, nothing
-     * is fed.
+     * session does not count (CountMode.ONCE). While paused, the camera
+     * feeds nothing; [asked] is a read the user asked for by hand.
      * Ledger scans never touch the library history: the ledger is
      * the record (see core/Ledger.kt).
      */
-    fun ledgerFeed(reads: List<DetectedCode>) {
+    fun ledgerFeed(reads: List<DetectedCode>, asked: Boolean = false) {
         val sessionId = state.activeSessionId ?: return
-        if (state.continuousPaused || reads.isEmpty()) return
+        if ((state.continuousPaused && !asked) || reads.isEmpty()) return
         // One time for all of them: they are taken back together, too.
         val now = System.currentTimeMillis()
         val result = LedgerFeedResult.of(
@@ -770,6 +774,8 @@ fun ScanScreen(
         if (state.imageMode && !fromImage) return
         // A frame that was already being read when the view changed.
         if (!fromImage && ledgerOpen) return
+        // Back from choosing a picture, the camera is not aimed at anything.
+        if (!fromImage && state.continuousMode && state.imageScanning) return
         val prevRaws = detections.map { it.rawValue }.toSet()
         val grew = list.any { it.rawValue !in prevRaws }
         // R-2 / UX-2: vibrate once when the set grows, never per code.
@@ -883,6 +889,12 @@ fun ScanScreen(
         state.imageMode = false
         state.imageBitmap = null
         state.clearDetections()
+    }
+
+    /** Adds the picture's codes to the running ledger and goes on counting. */
+    fun addPictureToLedger(reads: List<DetectedCode>) {
+        exitImageMode()
+        ledgerFeed(reads, asked = true)
     }
 
     // D-5: the first-run hint also retires itself the moment a multi
@@ -1734,11 +1746,9 @@ fun ScanScreen(
                     ) {
                         IconButton(
                             onClick = { imagePicker.launch("image/*") },
-                            // Phase 2: still-image reading is a mode
-                            // switch, and a mode switch mid-session
-                            // would abandon the desk — disabled while
-                            // continuous mode runs.
-                            enabled = !state.imageScanning && !state.continuousMode,
+                            // While counting, the picture's codes go into
+                            // the ledger (addPictureToLedger).
+                            enabled = !state.imageScanning,
                         ) {
                             Icon(
                                 Icons.Filled.PhotoLibrary,
@@ -1790,7 +1800,21 @@ fun ScanScreen(
         // the SessionCounter — count, most recent read, duplicate
         // warning, and the desk's three actions (pause / undo /
         // finish). Image mode shows neither: it has its own state.
-        if (state.continuousMode) {
+        val pictureReads = if (state.continuousMode && imageModeActive) {
+            ledgerReadsOf(detections, activeSession)
+        } else {
+            emptyList()
+        }
+        if (state.continuousMode && imageModeActive) {
+            if (detections.isNotEmpty()) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    PrimaryActionButton(
+                        if (pictureReads.isEmpty()) "すべて読み済みです" else "台帳に${pictureReads.size}件足す",
+                        enabled = pictureReads.isNotEmpty() && !state.imageScanning,
+                    ) { addPictureToLedger(pictureReads) }
+                }
+            }
+        } else if (state.continuousMode) {
             SessionCounter(
                 session = activeSession,
                 paused = state.continuousPaused,
@@ -1840,7 +1864,7 @@ fun ScanScreen(
         // to fall into the list branch anyway and show a "0件見つけま
         // した（タップで開く）" heading — nothing there to tap, and
         // the toolbar note already carries that state.
-        if (state.continuousMode) {
+        if (state.continuousMode && !imageModeActive) {
             // Phase 2: the ledger being built replaces the result
             // list. Newest first — the read just made is the one to
             // check — while the sequence numbers keep the true order
@@ -1890,7 +1914,7 @@ fun ScanScreen(
                 // every code here is already in history, so the button
                 // could only ever report "all saved" — it is shown only
                 // when it is a real save path (auto-save off).
-                if (!autoSaveOnDetect) {
+                if (!autoSaveOnDetect && !state.continuousMode) {
                     TextButton(onClick = { saveAllDetected() }) { Text("全部を履歴に保存") }
                 }
             }
@@ -1918,10 +1942,14 @@ fun ScanScreen(
                             )
                             // R2-9: one row = one operable, announceable
                             // node for assistive technology.
-                            .clickable { openResult(d) },
+                            // Like the pins: counting never stops for a sheet.
+                            .clickable(enabled = !state.continuousMode) { openResult(d) },
                         badge = { NumberBadge(index + 1) },
                         note = { KindNote(d.rawValue, d.kind, d.formatName) },
                     ) {
+                        if (state.continuousMode && pictureReads.none { it.rawValue == d.rawValue }) {
+                            MiniChip("読み済み")
+                        }
                         if (d.count > 1) {
                             Text("×${d.count}", style = MaterialTheme.typography.titleMedium)
                         }
@@ -1991,6 +2019,14 @@ fun ScanScreen(
 /** How many of the copies in view count: one, where a repeat does not. */
 private fun countedCopies(d: DetectedCode, mode: CountMode?): Int =
     if (mode == CountMode.ONCE) 1 else d.count
+
+/**
+ * The reads a picture adds to [session]: every copy when counting items,
+ * otherwise only the contents it does not have yet.
+ */
+private fun ledgerReadsOf(found: List<DetectedCode>, session: LedgerSession?): List<DetectedCode> =
+    found.filterNot { session?.countMode == CountMode.ONCE && session.contains(it.rawValue) }
+        .flatMap { d -> List(countedCopies(d, session?.countMode)) { d } }
 
 /** The way into counting: it takes along what is already found. */
 private fun countFromLabel(detections: List<DetectedCode>): String =

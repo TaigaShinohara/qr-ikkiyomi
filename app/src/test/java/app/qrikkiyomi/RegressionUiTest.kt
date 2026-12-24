@@ -12,6 +12,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -313,6 +315,50 @@ class RegressionUiTest {
             waitFor("1件戻す")
             assertTrue(m.ledgers.single().entries.isEmpty())
             return counted
+        }
+    }
+
+    /** A picture shown while a ledger that has "a" is running, even paused. */
+    private fun addPicture(mode: CountMode, button: String): List<String> {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity {
+                val id = m.startLedger(mode)
+                m.addToLedger(id, LedgerEntry(rawValue = "a", formatName = "QR_CODE", kind = CodeKind.TEXT))
+                m.scanState.enterContinuousMode(id)
+                m.scanState.continuousPaused = true
+                // On the desk, and already counted.
+                m.scanState.ledgerReads.startFrom(mapOf("desk" to 1))
+                m.scanState.imageBitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+                m.scanState.imageMode = true
+                m.scanState.detections.addAll(listOf(detected("a"), detected("b", count = 2)))
+            }
+            Snapshot.sendApplyNotifications()
+            tap(button)
+            waitFor("再開する")
+            assertTrue(m.scanState.continuousMode)
+            assertFalse(m.scanState.imageMode)
+            assertTrue(m.scanState.ledgerReads.onFrame(mapOf("desk" to 1), 1_000L).isEmpty())
+            assertTrue(m.entries.isEmpty())
+            return m.ledgers.single().entries.map { it.rawValue }
+        }
+    }
+
+    @Test
+    fun aPictureAddsEveryCopyToARunningLedger() =
+        assertEquals(listOf("a", "a", "b", "b"), addPicture(CountMode.EACH, "台帳に3件足す"))
+
+    @Test
+    fun aPictureAddsOnlyWhatIsNewWhenCountingOnce() =
+        assertEquals(listOf("a", "b"), addPicture(CountMode.ONCE, "台帳に1件足す"))
+
+    @Test
+    fun aPictureCanBeChosenWhileCounting() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity { m.scanState.enterContinuousMode(m.startLedger()) }
+            waitFor("一時停止")
+            rule.onNodeWithContentDescription("画像から読む").assertIsEnabled()
         }
     }
 
