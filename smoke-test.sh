@@ -145,6 +145,16 @@ tap "台帳に1件足す"
 expect "あと2件"
 expect "一時停止"
 shot 02_ledger_picture_added
+
+echo "== 数えている途中に、ほかのアプリから写真を共有する"
+adb push app/src/test/screenshots/result_short_url.png /data/local/tmp/qr.png >/dev/null
+adb shell chmod 644 /data/local/tmp/qr.png
+adb shell am start -W -n "$PKG/.MainActivity" -a android.intent.action.SEND -t image/png \
+  --eu android.intent.extra.STREAM file:///data/local/tmp/qr.png
+expect "すべて読み済みです"
+shot 02_ledger_shared
+tap "カメラに戻る"
+expect "あと2件"
 adb shell input keyevent 4
 expect "連続スキャンを終了しますか"
 tap "終了"

@@ -168,7 +168,7 @@ class RegressionUiTest {
     }
 
     @Test
-    fun aSharedImageStepsOutOfTheLedgerWithoutEndingIt() {
+    fun aSharedImageLeavesTheLedgerRunning() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val m = model(scenario)
             lateinit var id: String
@@ -185,8 +185,11 @@ class RegressionUiTest {
                 // ActivityScenario recognises its Activity by the intent.
                 it.intent = launched
             }
-            assertFalse(m.scanState.continuousMode)
+            assertTrue(m.scanState.continuousMode)
             assertTrue(m.ledgers.single { it.id == id }.isOpen)
+            // There is no such picture; the ledger says so and goes on.
+            waitFor("画像を開けませんでした")
+            waitFor("一時停止")
         }
     }
 

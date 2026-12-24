@@ -804,7 +804,8 @@ fun ScanScreen(
 
         // B-26: a note from image reading ("画像から○件…") should not
         // linger once the camera is finding codes on its own again.
-        if (state.fromImageNote != null) state.fromImageNote = null
+        // An empty frame leaves it: it may say why a picture did not open.
+        if (list.isNotEmpty() && state.fromImageNote != null) state.fromImageNote = null
 
         // R-1 / UX-1: diff update. Codes already shown keep their slot in
         // the list (first-seen order) and a smoothed position; brand-new
@@ -870,7 +871,7 @@ fun ScanScreen(
         // P2-1: the first-run hint's job is done once the user has
         // actually opened a result — single-code users included.
         if (!multiHintDone) onMultiHintDone()
-        if (autoSaveHistory) onScanned(entryOf(d))
+        if (autoSaveHistory && !state.continuousMode) onScanned(entryOf(d))
     }
 
     fun saveAllDetected() {
@@ -1119,10 +1120,7 @@ fun ScanScreen(
                                         (py - pinSizePx / 2).roundToInt(),
                                     )
                                 },
-                                // Phase 2 (§2.3): in continuous mode a pin
-                                // tap must not open the result sheet — the
-                                // whole point of the mode is never stopping.
-                                onClick = if (state.continuousMode) null else ({ openResult(d) }),
+                                onClick = { openResult(d) },
                             )
                         }
                     }
@@ -1943,8 +1941,7 @@ fun ScanScreen(
                             )
                             // R2-9: one row = one operable, announceable
                             // node for assistive technology.
-                            // Like the pins: counting never stops for a sheet.
-                            .clickable(enabled = !state.continuousMode) { openResult(d) },
+                            .clickable { openResult(d) },
                         badge = { NumberBadge(index + 1) },
                         note = { KindNote(d.rawValue, d.kind, d.formatName) },
                     ) {

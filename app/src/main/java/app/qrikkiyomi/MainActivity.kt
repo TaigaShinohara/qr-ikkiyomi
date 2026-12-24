@@ -444,14 +444,8 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         extractSharedImage(intent)?.let {
             // R2-2: an image share is handled on the scan screen, so go
-            // there. A running ledger steps aside but stays open: the
-            // picture must not be recorded in it, nor end it.
-            if (model.scanState.continuousMode) {
-                model.scanState.leaveContinuousMode()
-                Toast.makeText(
-                    this, "連続スキャンを中断しました。台帳から続けられます", Toast.LENGTH_LONG,
-                ).show()
-            }
+            // there. A running ledger goes on: the picture's codes enter
+            // it only when the user adds them.
             model.scanState.ledgerView = LedgerView.HIDDEN
             model.scanState.countStart = null
             // Someone who came with a picture or a text has a job to do.
