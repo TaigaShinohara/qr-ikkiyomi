@@ -136,6 +136,17 @@ class LedgerTest {
     }
 
     @Test
+    fun target_saysWhatIsMissingAndSurvivesSaving() {
+        val s = session(listOf(entry("A", t0), entry("B", t0 + 1)))
+        assertEquals(null, s.targetLabel())
+        assertEquals("あと3件", s.copy(target = 5).targetLabel())
+        assertEquals("予定どおり", s.copy(target = 2).targetLabel())
+        assertEquals("予定より1件多い", s.copy(target = 1).targetLabel())
+        assertEquals(5, ledgerSessionFromJson(s.copy(target = 5).toJson()).target)
+        assertEquals(null, ledgerSessionFromJson(s.toJson()).target)
+    }
+
+    @Test
     fun countCsv_hasOneRowPerContentInTheOrderFirstRead() {
         val s = session(
             listOf(

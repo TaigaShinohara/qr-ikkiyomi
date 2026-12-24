@@ -524,6 +524,7 @@ fun ScanScreen(
     onLedgerDeleteEntry: (String, String) -> Unit,
     onLedgerEnd: (String) -> Unit,
     onLedgerRename: (String, String) -> Unit,
+    onLedgerTarget: (String, Int?) -> Unit,
     onLedgerDelete: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1035,6 +1036,7 @@ fun ScanScreen(
                 onResume = { state.enterContinuousMode(it.id) },
                 onEnd = { onLedgerEnd(it.id) },
                 onRename = { s, name -> onLedgerRename(s.id, name) },
+                onTarget = { s, target -> onLedgerTarget(s.id, target) },
                 onDeleteEntry = { s, entryId -> onLedgerDeleteEntry(s.id, entryId) },
                 onDeleteSession = { s ->
                     onLedgerDelete(s.id)
@@ -1800,6 +1802,7 @@ fun ScanScreen(
                     state.activeSessionId?.let { onLedgerUndoLast(it) }
                 },
                 onEnd = { endLedger() },
+                onTarget = { target -> state.activeSessionId?.let { onLedgerTarget(it, target) } },
             )
         } else if (imageModeActive) {
             if (detections.isNotEmpty()) {
@@ -2068,13 +2071,33 @@ private fun SessionCounter(
     onTogglePause: () -> Unit,
     onUndo: () -> Unit,
     onEnd: () -> Unit,
+    onTarget: (Int?) -> Unit,
 ) {
+    var targetOpen by remember { mutableStateOf(false) }
+    val targetLabel = session?.targetLabel()
+    // One place for both: a warning takes it over while it lasts.
+    val aside: @Composable () -> Unit = {
+        if (duplicateWarning) {
+            WarningBanner(DUPLICATE_WARNING, announce = true)
+        } else {
+            TextButton(onClick = { targetOpen = true }) {
+                Text(
+                    targetLabel ?: "予定の件数を入れる",
+                    style = if (targetLabel != null) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                )
+            }
+        }
+    }
     val count = session?.entries?.size ?: 0
     val kinds = remember(session?.entries) { session?.distinctCount() ?: 0 }
     val countLabel = remember(session?.entries) { session?.countLabel() ?: "0件" }
     val undoSize = remember(session?.entries) { session?.takeIf { count > 0 }?.lastReadSize() ?: 1 }
     // Four digits, or large text, take the whole width.
-    val warningBelow = count >= 1000 || isLargeText()
+    val asideBelow = count >= 1000 || isLargeText()
     Column(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = QrSpacing.gutter, vertical = QrSpacing.sm),
@@ -2086,7 +2109,7 @@ private fun SessionCounter(
             Row(
                 modifier = Modifier.clearAndSetSemantics {
                     liveRegion = LiveRegionMode.Polite
-                    contentDescription = "台帳の件数 $countLabel"
+                    contentDescription = listOfNotNull("台帳の件数 $countLabel", targetLabel).joinToString("、")
                 },
                 horizontalArrangement = Arrangement.spacedBy(QrSpacing.xs),
             ) {
@@ -2117,15 +2140,13 @@ private fun SessionCounter(
                     Text("件", style = MaterialTheme.typography.titleLarge)
                 }
             }
-            if (duplicateWarning && !warningBelow) {
-                Box(modifier = Modifier.weight(1f)) {
-                    WarningBanner(DUPLICATE_WARNING, announce = true)
-                }
+            if (!asideBelow) {
+                Box(modifier = Modifier.weight(1f)) { aside() }
             }
         }
-        if (duplicateWarning && warningBelow) {
+        if (asideBelow) {
             Spacer(Modifier.height(QrSpacing.xs))
-            WarningBanner(DUPLICATE_WARNING, announce = true)
+            aside()
         }
         Spacer(Modifier.height(QrSpacing.sm))
         Row(
@@ -2151,6 +2172,9 @@ private fun SessionCounter(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
         }
+    }
+    if (targetOpen) {
+        TargetDialog(session?.target, onSet = onTarget, onDismiss = { targetOpen = false })
     }
 }
 

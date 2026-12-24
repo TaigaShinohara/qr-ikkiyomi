@@ -61,6 +61,8 @@ data class LedgerSession(
     val entries: List<LedgerEntry> = emptyList(),
     /** Sessions saved before v0.9.0 kept every read, which is EACH. */
     val countMode: CountMode = CountMode.EACH,
+    /** How many reads are expected, when the user has said so. */
+    val target: Int? = null,
 ) {
     val isOpen: Boolean get() = endedAt == null
 
@@ -84,6 +86,16 @@ data class LedgerSession(
     fun lastReadSize(): Int = entries.takeLastWhile { it.scannedAt == entries.last().scannedAt }.size
 
     fun withoutLastRead(): LedgerSession = copy(entries = entries.dropLast(lastReadSize()))
+
+    /** What is still missing from the expected count; null without one. */
+    fun targetLabel(): String? = target?.let {
+        val left = it - entries.size
+        when {
+            left > 0 -> "あと${left}件"
+            left == 0 -> "予定どおり"
+            else -> "予定より${-left}件多い"
+        }
+    }
 
     /** How often each content was read, in the order they were first read. */
     fun kindCounts(): List<KindCount> =
@@ -164,6 +176,7 @@ fun LedgerSession.toJson(): JSONObject = JSONObject().apply {
     put("startedAt", startedAt)
     if (endedAt != null) put("endedAt", endedAt) else put("endedAt", JSONObject.NULL)
     put("countMode", countMode.name)
+    target?.let { put("target", it) }
     val arr = JSONArray()
     entries.forEach { arr.put(it.toJson()) }
     put("entries", arr)
@@ -185,6 +198,7 @@ fun ledgerSessionFromJson(o: JSONObject): LedgerSession {
         startedAt = o.optLong("startedAt", 0L),
         endedAt = if (o.isNull("endedAt")) null else o.optLong("endedAt").takeIf { it > 0 },
         entries = list,
+        target = o.optInt("target", 0).takeIf { it > 0 },
         countMode = CountMode.entries.firstOrNull { it.name == o.optString("countMode") }
             ?: CountMode.EACH,
     )

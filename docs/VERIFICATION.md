@@ -42,6 +42,8 @@ golden は `app/src/test/screenshots/`。
 | `ledger_detail_once.png` | 台帳詳細：「同じものは1回だけ」。個数の一覧は出ない（v0.10.0） |
 | `large_text_ledger_detail.png` | 台帳詳細：未終了、幅320dp・文字200%（v0.10.0） |
 | `detection_pins.png` | 映像に重ねる印：番号2桁・3桁、数に入っていない輪（v0.11.0） |
+| `scan_ledger_target.png`・`scan_ledger_no_target.png` | 連続モード作業中：予定の件数あり（残り）・なし（v0.12.0） |
+| `large_text_ledger_target.png` | 同じく予定を超えたとき：幅320dp・文字200%（v0.12.0） |
 | `count_mode_choice.png`・`light_…` | 数え始める前の、数え方の選択（v0.9.0） |
 | `onboarding_*.png` | 初回の案内：全13ページ、明るい配色3枚、幅320dp・文字200%の4枚（v0.8.0） |
 | `light_*.png` | 明るい配色の4画面（連続スキャン・作る・結果シートは v0.6.0、台帳詳細は v0.7.0） |
@@ -147,6 +149,11 @@ golden は `app/src/test/screenshots/`。
   あわせて修飾子 `-night` でダーク配色に固定し golden を安定させる。
 
 ## 直近の実行結果
+
+2026-12-24 v0.12.0（予定の件数と残り）：
+
+- 全テスト185件合格、lint エラー0件。変わった見本と新規3枚を目視した。
+- 予定の件数を打ち込む操作は、エミュレータの通し操作で確かめる（CI）。
 
 2026-12-24 v0.11.0（映像の番号と、まとめて戻す）：
 

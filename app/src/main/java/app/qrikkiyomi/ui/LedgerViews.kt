@@ -22,6 +22,10 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -320,14 +325,19 @@ fun LedgerDetailView(
     onResume: (LedgerSession) -> Unit,
     onEnd: (LedgerSession) -> Unit,
     onRename: (LedgerSession, String) -> Unit,
+    onTarget: (LedgerSession, Int?) -> Unit,
     onDeleteEntry: (LedgerSession, String) -> Unit,
     onDeleteSession: (LedgerSession) -> Unit,
 ) {
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
+    var targetOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
-    val countLabel = remember(session.entries) { session.countLabel() }
+    val countLabel = listOfNotNull(
+        remember(session.entries) { session.countLabel() },
+        session.targetLabel(),
+    ).joinToString(" ・ ")
     // An inventory is asked "how many of each"; a reception desk, "who came".
     val hasCounts = session.countMode == CountMode.EACH && session.entries.isNotEmpty()
     var showCounts by rememberSaveable(session.id) { mutableStateOf(true) }
@@ -355,6 +365,13 @@ fun LedgerDetailView(
                             onClick = {
                                 menuOpen = false
                                 renameOpen = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("予定の件数") },
+                            onClick = {
+                                menuOpen = false
+                                targetOpen = true
                             },
                         )
                         DropdownMenuItem(
@@ -439,6 +456,10 @@ fun LedgerDetailView(
         }
     }
 
+    if (targetOpen) {
+        TargetDialog(session.target, onSet = { onTarget(session, it) }, onDismiss = { targetOpen = false })
+    }
+
     if (renameOpen) {
         var draft by remember { mutableStateOf(session.name) }
         AlertDialog(
@@ -487,6 +508,47 @@ fun LedgerDetailView(
         )
     }
 }
+
+/** Asks how many reads are expected. An empty field means no such number. */
+@Composable
+fun TargetDialog(current: Int?, onSet: (Int?) -> Unit, onDismiss: () -> Unit) {
+    var draft by remember { mutableStateOf(current?.toString().orEmpty()) }
+    val focus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("予定の件数") },
+        text = {
+            // The dialog has one thing to fill in: ready to type at once.
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = targetDigits(it) },
+                placeholder = { Text("なし") },
+                suffix = { Text("件") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                    .semantics { contentDescription = "予定の件数" },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSet(draft.toIntOrNull()?.takeIf { it > 0 })
+                    onDismiss()
+                },
+            ) { Text("決める") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("やめる") }
+        },
+    )
+}
+
+/** The digits of [text], full-width ones included; five are plenty. */
+internal fun targetDigits(text: String): String =
+    text.mapNotNull { it.digitToIntOrNull() }.joinToString("").take(5)
 
 /**
  * Writes the session CSV into the share cache and hands it to the

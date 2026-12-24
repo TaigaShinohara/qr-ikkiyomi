@@ -106,6 +106,12 @@ shot 02_count_mode
 tap "同じものは1回だけ"
 expect "一時停止"
 shot 02_ledger
+tap "予定の件数を入れる"
+expect "決める"
+adb shell input text 3
+tap "決める"
+expect "あと3件"
+shot 02_ledger_target
 adb shell input keyevent 4
 expect "連続スキャンを終了しますか"
 tap "終了"

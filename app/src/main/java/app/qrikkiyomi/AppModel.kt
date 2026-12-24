@@ -194,6 +194,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun renameLedger(id: String, name: String) = updateLedger(id) { it.copy(name = name) }
 
+    fun setLedgerTarget(id: String, target: Int?) = updateLedger(id) { it.copy(target = target) }
+
     fun deleteLedger(id: String) {
         ledgers.removeAll { it.id == id }
         persistLedgers()
