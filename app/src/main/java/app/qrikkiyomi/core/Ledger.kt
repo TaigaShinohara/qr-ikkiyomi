@@ -48,6 +48,9 @@ enum class CountMode {
     ONCE,
 }
 
+/** One content of a session: its latest read, and how many there are. */
+data class KindCount(val latest: LedgerEntry, val count: Int)
+
 /** One stretch of continuous scanning, start to finish. */
 data class LedgerSession(
     val id: String = UUID.randomUUID().toString(),
@@ -69,6 +72,10 @@ data class LedgerSession(
         val seen = HashMap<String, Int>()
         return entries.map { e -> (seen[e.rawValue] ?: 0).plus(1).also { seen[e.rawValue] = it } }
     }
+
+    /** How often each content was read, in the order they were first read. */
+    fun kindCounts(): List<KindCount> =
+        entries.groupBy { it.rawValue }.values.map { KindCount(latest = it.last(), count = it.size) }
 
     /**
      * v0.6.0: how many different contents were read. The row count
@@ -242,9 +249,22 @@ object LedgerCsv {
         return sb.toString()
     }
 
-    /** ASCII-safe file name for the share sheet: ledger_20261127_1452.csv. */
-    fun fileName(session: LedgerSession): String {
+    const val COUNT_HEADER = "内容,個数,形式,種別"
+
+    /** v0.10.0: one row per content — the finished tally of an inventory. */
+    fun buildCounts(session: LedgerSession): String = buildString {
+        append('\uFEFF').append(COUNT_HEADER).append("\r\n")
+        for ((e, count) in session.kindCounts()) {
+            append(escape(spreadsheetSafe(e.rawValue))).append(',')
+                .append(count).append(',')
+                .append(escape(e.formatName)).append(',')
+                .append(escape(e.kind.label)).append("\r\n")
+        }
+    }
+
+    /** ASCII-safe: ledger_20261127_1452.csv, or ledger_20261127_1452_counts.csv. */
+    fun fileName(session: LedgerSession, counts: Boolean = false): String {
         val fmt = SimpleDateFormat("yyyyMMdd_HHmm", Locale.JAPAN)
-        return "ledger_" + fmt.format(Date(session.startedAt)) + ".csv"
+        return "ledger_" + fmt.format(Date(session.startedAt)) + (if (counts) "_counts.csv" else ".csv")
     }
 }

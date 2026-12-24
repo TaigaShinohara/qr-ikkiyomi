@@ -373,12 +373,15 @@ fun RowNote(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** The details under a row's title: the rest of a URL, or what it is. */
+internal fun kindWords(raw: String, kind: CodeKind, formatName: String): String =
+    RowText.urlDetail(raw, kind)
+        ?: if (kind == CodeKind.TEXT && formatName != "QR_CODE") friendlyFormatName(formatName) else kind.label
+
 /** The quiet line of a numbered row: the kind's icon, then the details. */
 @Composable
 fun KindNote(raw: String, kind: CodeKind, formatName: String) {
-    val detail = RowText.urlDetail(raw, kind)
-    val words = detail
-        ?: if (kind == CodeKind.TEXT && formatName != "QR_CODE") friendlyFormatName(formatName) else kind.label
+    val words = kindWords(raw, kind, formatName)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(QrSpacing.xs),

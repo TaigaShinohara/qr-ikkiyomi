@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.qrikkiyomi.core.CodeClassifier
 import app.qrikkiyomi.core.CountMode
+import app.qrikkiyomi.core.KindCount
 import app.qrikkiyomi.core.LedgerCsv
 import app.qrikkiyomi.core.hasDefaultName
 import app.qrikkiyomi.core.LedgerEntry
@@ -116,6 +119,21 @@ private fun LedgerRow(index: Int, entry: LedgerEntry, nth: Int, onClick: () -> U
     }
 }
 
+/** Catalog: KindCountRow — one content of a ledger and how many there are. */
+@Composable
+private fun KindCountRow(item: KindCount, onClick: () -> Unit) {
+    val entry = item.latest
+    CodeRow(
+        title = RowText.title(entry.rawValue, entry.kind),
+        modifier = Modifier.clickable(onClick = onClick),
+        badge = { IconBadge(kindIcon(entry.kind), entry.kind.label) },
+        note = { RowNote(kindWords(entry.rawValue, entry.kind, entry.formatName)) },
+        trailingStays = true,
+    ) {
+        Text("${item.count}個", style = MaterialTheme.typography.titleMedium)
+    }
+}
+
 /**
  * The reads of a session. A tap opens one, and deleting lives in there: a
  * cross on every row sat right where a thumb scrolls the list. The opened
@@ -128,12 +146,19 @@ fun LedgerRows(
     newestFirst: Boolean,
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** One row per content; a tap opens its latest read. */
+    byKind: Boolean = false,
 ) {
     val nths = remember(session.entries) { session.occurrences() }
     var openId by remember(session.id) { mutableStateOf<String?>(null) }
     val last = session.entries.size - 1
+    val kinds = remember(session.entries, byKind) { if (byKind) session.kindCounts() else emptyList() }
     LazyColumn(modifier = modifier.fillMaxWidth()) {
-        items(session.entries.size, key = { session.entries[if (newestFirst) last - it else it].id }) {
+        if (byKind) {
+            items(kinds, key = { it.latest.rawValue }) { k ->
+                KindCountRow(k, onClick = { openId = k.latest.id })
+            }
+        } else items(session.entries.size, key = { session.entries[if (newestFirst) last - it else it].id }) {
             val index = if (newestFirst) last - it else it
             val entry = session.entries[index]
             LedgerRow(index, entry, nths[index], onClick = { openId = entry.id })
@@ -303,6 +328,12 @@ fun LedgerDetailView(
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     val countLabel = remember(session.entries) { session.countLabel() }
+    // An inventory is asked "how many of each"; a reception desk, "who came".
+    val hasCounts = session.countMode == CountMode.EACH && session.entries.isNotEmpty()
+    var showCounts by rememberSaveable(session.id) { mutableStateOf(true) }
+    val byKind = hasCounts && showCounts
+    // The file is the list on screen, and the button says which one that is.
+    val csvLabel = if (byKind) "個数をCSVで書き出す" else "CSVで書き出す"
     val modeLabel = if (session.countMode == CountMode.ONCE) " ・ $COUNT_ONCE" else ""
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -361,22 +392,28 @@ fun LedgerDetailView(
             if (session.isOpen) {
                 PrimaryActionButton("この台帳で続ける") { onResume(session) }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val secondary: @Composable (Modifier) -> Unit = { width ->
+                    SecondaryActionButton("終了する", onClick = { onEnd(session) }, modifier = width)
                     SecondaryActionButton(
-                        "終了する",
-                        onClick = { onEnd(session) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryActionButton(
-                        "CSVで書き出す",
-                        onClick = { shareLedgerCsv(context, session) },
-                        modifier = Modifier.weight(1f),
+                        csvLabel,
+                        onClick = { shareLedgerCsv(context, session, byKind) },
+                        modifier = width,
                         enabled = session.entries.isNotEmpty(),
                     )
                 }
+                // Half a row cannot hold the CSV label once the text is large.
+                if (isLargeText()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        secondary(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        secondary(Modifier.weight(1f))
+                    }
+                }
             } else {
-                PrimaryActionButton("CSVで書き出す", enabled = session.entries.isNotEmpty()) {
-                    shareLedgerCsv(context, session)
+                PrimaryActionButton(csvLabel, enabled = session.entries.isNotEmpty()) {
+                    shareLedgerCsv(context, session, byKind)
                 }
             }
         }
@@ -384,7 +421,21 @@ fun LedgerDetailView(
         if (session.entries.isEmpty()) {
             EmptyGuide("この台帳にはまだ何も読んでいません")
         } else {
-            LedgerRows(session, newestFirst = false, onDelete = { onDeleteEntry(session, it) })
+            if (hasCounts) {
+                Row(
+                    modifier = Modifier.padding(horizontal = QrSpacing.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(QrSpacing.sm),
+                ) {
+                    FilterChip(byKind, onClick = { showCounts = true }, label = { Text("種類ごと") })
+                    FilterChip(!byKind, onClick = { showCounts = false }, label = { Text("読んだ順") })
+                }
+            }
+            LedgerRows(
+                session,
+                newestFirst = false,
+                onDelete = { onDeleteEntry(session, it) },
+                byKind = byKind,
+            )
         }
     }
 
@@ -442,11 +493,12 @@ fun LedgerDetailView(
  * system share sheet. The app has no INTERNET permission; the file
  * travels only through the app the user picks here.
  */
-fun shareLedgerCsv(context: Context, session: LedgerSession) {
+fun shareLedgerCsv(context: Context, session: LedgerSession, counts: Boolean) {
     shareFileAsync(
-        context, LedgerCsv.fileName(session), "text/csv", "台帳CSVを共有", subject = session.name,
+        context, LedgerCsv.fileName(session, counts), "text/csv", "台帳CSVを共有", subject = session.name,
     ) { out ->
-        out.write(LedgerCsv.build(session).toByteArray(Charsets.UTF_8))
+        val csv = if (counts) LedgerCsv.buildCounts(session) else LedgerCsv.build(session)
+        out.write(csv.toByteArray(Charsets.UTF_8))
         true
     }
 }

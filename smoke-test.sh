@@ -124,9 +124,23 @@ adb shell am start -W -n "$PKG/.MainActivity" -a android.intent.action.SEND -t i
 expect "bit.ly"
 shot 04_shared_image
 
+echo "== 写真で見つけた分から、個数を数える"
+tap "この1件から数える"
+tap "個数を数える"
+expect "一時停止"
+adb shell input keyevent 4
+expect "連続スキャンを終了しますか"
+tap "終了"
+expect "個数をCSVで書き出す"
+expect "1個"
+shot 04_counts
+adb shell input keyevent 4
+adb shell input keyevent 4
+expect "連続スキャンを開始"
+
 echo "== 設定"
 tap "設定"
-expect "台帳 1 件"
+expect "台帳 2 件"
 shot 05_settings
 
 echo "== 作る画面の下書きは、配色が変わっても残る"

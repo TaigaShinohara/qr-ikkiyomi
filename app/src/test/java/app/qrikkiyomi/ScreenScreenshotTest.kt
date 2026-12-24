@@ -1,21 +1,28 @@
 package app.qrikkiyomi
 
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Looper
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.test.core.app.ActivityScenario
 import app.qrikkiyomi.core.CodeKind
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.CreateType
 import app.qrikkiyomi.core.Entry
-import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.Origin
-import app.qrikkiyomi.ui.CreateScreen
 import app.qrikkiyomi.ui.CountModeContent
+import app.qrikkiyomi.ui.CreateScreen
 import app.qrikkiyomi.ui.CreateState
 import app.qrikkiyomi.ui.DetectedCode
 import app.qrikkiyomi.ui.LedgerEntryContent
@@ -28,9 +35,12 @@ import app.qrikkiyomi.ui.ScanState
 import app.qrikkiyomi.ui.SettingsScreen
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import java.time.Duration
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -123,7 +133,7 @@ class ScreenScreenshotTest {
     /** A finished-looking session fixture shared by the Phase 2 shots. */
     private fun ledgerFixture(): LedgerSession = LedgerSession(
         id = "shot-ledger",
-        name = "学祭 受付",
+        name = "倉庫 棚卸し",
         startedAt = 1763776800000L,
         endedAt = 1763780400000L,
         entries = listOf(
@@ -153,7 +163,7 @@ class ScreenScreenshotTest {
 
     /** A reception desk that has just seen a ticket for the second time. */
     private fun receptionFixture(): LedgerSession = ledgerFixture().run {
-        copy(endedAt = null, entries = entries.take(2), countMode = CountMode.ONCE)
+        copy(name = "学祭 受付", endedAt = null, entries = entries.take(2), countMode = CountMode.ONCE)
     }
 
     /** First launch: no camera permission yet — reason first, then the ask. */
@@ -199,7 +209,28 @@ class ScreenScreenshotTest {
                 )
             )
         }
-        shot("scan_image_mode.png", scanScreenContent(state))
+        // The pins need the measured size of the picture, so they come one
+        // frame later. When tests share a JVM the change of size may never
+        // be announced, so it is sent by hand before the picture is taken.
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.setContent {
+                    QrTheme {
+                        Surface(color = MaterialTheme.colorScheme.background) { scanScreenContent(state)() }
+                    }
+                }
+            }
+            val looper = shadowOf(Looper.getMainLooper())
+            looper.idleFor(Duration.ofMillis(100))
+            Snapshot.sendApplyNotifications()
+            looper.idleFor(Duration.ofMillis(100))
+            scenario.onActivity {
+                it.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+                    .captureRoboImage(File("src/test/screenshots/scan_image_mode.png"))
+            }
+        }
     }
 
     /**
@@ -489,6 +520,29 @@ class ScreenScreenshotTest {
             ledgerDetailId = session.id
         }
         shot("light_ledger_detail.png", scanScreenContent(state, ledgers = listOf(session)))
+    }
+
+    /** The reception form: who came, in order, with no counts. */
+    @Test
+    fun ledger_detailOnce() {
+        val session = receptionFixture().copy(endedAt = 1763780400000L)
+        val state = ScanState().apply {
+            ledgerView = LedgerView.DETAIL
+            ledgerDetailId = session.id
+        }
+        shot("ledger_detail_once.png", scanScreenContent(state, ledgers = listOf(session)))
+    }
+
+    /** An unfinished inventory with large text: the longest button labels. */
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-night", fontScale = 2f)
+    fun large_text_ledger_detail() {
+        val session = ledgerFixture().copy(name = "倉庫 棚卸し", endedAt = null)
+        val state = ScanState().apply {
+            ledgerView = LedgerView.DETAIL
+            ledgerDetailId = session.id
+        }
+        shot("large_text_ledger_detail.png", scanScreenContent(state, ledgers = listOf(session)))
     }
 
     /** One read opened from its row: the only place to delete it. */
