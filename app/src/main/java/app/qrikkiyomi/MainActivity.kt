@@ -256,6 +256,7 @@ class MainActivity : ComponentActivity() {
                                 onLedgerDeleteEntry = model::deleteLedgerEntry,
                                 onLedgerEnd = model::endLedger,
                                 onLedgerRename = model::renameLedger,
+                                onLedgerTarget = model::setLedgerTarget,
                                 onLedgerDelete = model::deleteLedger,
                                 onMakeQrFromText = { text ->
                                     if (model.requestDraft(PendingDraft.TextDraft(text))) model.tab = 1

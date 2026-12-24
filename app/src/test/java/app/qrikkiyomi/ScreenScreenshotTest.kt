@@ -121,6 +121,7 @@ class ScreenScreenshotTest {
             onLedgerDeleteEntry = { _, _ -> },
             onLedgerEnd = {},
             onLedgerRename = { _, _ -> },
+            onLedgerTarget = { _, _ -> },
             onLedgerDelete = {},
         )
     }
@@ -227,6 +228,34 @@ class ScreenScreenshotTest {
         }
         shot(
             "scan_ledger_active.png",
+            scanScreenContent(state, ledgers = listOf(session), activeSession = session),
+        )
+    }
+
+    /** Counting towards an expected number, and before one is given. */
+    @Test
+    fun scan_ledgerTarget() {
+        for ((name, target) in listOf("scan_ledger_target.png" to 60, "scan_ledger_no_target.png" to null)) {
+            val session = receptionFixture().copy(target = target)
+            val state = ScanState().apply {
+                continuousMode = true
+                activeSessionId = session.id
+            }
+            shot(name, scanScreenContent(state, ledgers = listOf(session), activeSession = session))
+        }
+    }
+
+    /** The same with large text, where it goes under the count. */
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-night", fontScale = 2f)
+    fun large_text_ledger_target() {
+        val session = receptionFixture().copy(target = 1)
+        val state = ScanState().apply {
+            continuousMode = true
+            activeSessionId = session.id
+        }
+        shot(
+            "large_text_ledger_target.png",
             scanScreenContent(state, ledgers = listOf(session), activeSession = session),
         )
     }

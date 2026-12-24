@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
@@ -30,6 +31,7 @@ import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.core.Store
 import app.qrikkiyomi.core.pruneAgedScans
 import app.qrikkiyomi.ui.LedgerView
+import app.qrikkiyomi.ui.targetDigits
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -238,6 +240,35 @@ class RegressionUiTest {
             assertEquals(listOf("can", "box"), m.ledgers.single().entries.map { it.rawValue })
             tap("読んだ順")
             waitFor("CSVで書き出す")
+        }
+    }
+
+    @Test
+    fun theExpectedCountTakesOnlyDigits() {
+        assertEquals("12", targetDigits("１2件"))
+        assertEquals("", targetDigits("なし"))
+        assertEquals("12345", targetDigits("1234567"))
+    }
+
+    // Typing it in is checked on the emulator (smoke-test.sh): a text field
+    // in a dialog never comes to rest under Robolectric.
+    @Test
+    fun theExpectedCountShowsWhatIsLeft() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity { m.scanState.enterContinuousMode(m.startLedger()) }
+            waitFor("予定の件数を入れる")
+            val id = m.ledgers.single().id
+            fun setTarget(target: Int?) {
+                scenario.onActivity { m.setLedgerTarget(id, target) }
+                // After other tests in the same JVM nothing announces a
+                // change made from outside the screen.
+                Snapshot.sendApplyNotifications()
+            }
+            setTarget(12)
+            waitFor("あと12件")
+            setTarget(null)
+            waitFor("予定の件数を入れる")
         }
     }
 

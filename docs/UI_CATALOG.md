@@ -1,6 +1,7 @@
 # UIカタログ：QRいっき読み
 
 - 最終更新：2026-12-24
+- v0.12.0 での変更（2026-12-24）：①SessionCounter の件数の右に、予定までの残り（「あと12件」）を出す。予定がなければ「予定の件数を入れる」。読み済みの警告が出ている間は、同じ場所を警告に譲る。②**TargetDialog** を追加。
 - v0.11.0 での変更（2026-12-24）：①**DetectionPin** は、連続スキャン中は台帳の行番号を示す。台帳に入っていないコードは、番号のない輪にする。②SessionCounter の「1件戻す」は、一度に入った件数に合わせて「6件戻す」になる。
 - v0.10.0 での変更（2026-12-24）：①**KindCountRow** を追加。台帳の詳細で、種類ごとの個数を示す。②台帳の詳細に「種類ごと／読んだ順」の切り替え（FilterChip）を追加。③文字が大きいとき、未終了の台帳のボタン2つを縦に並べる。
 - v0.9.0 での変更（2026-12-24）：①**CountModeChoice** を追加。数え始める前に1回だけ、数え方を2行（CodeRow）から選ぶ。②**DuplicateChip** を廃止。「個数を数える」での2回目以降は、警告色ではない「2個目」の注記（RowNote）で示す。③開始ボタンは、見つけたコードがあると「この6件から数える」になる。
@@ -42,6 +43,7 @@
 | SessionCounter | 連続モードの件数と重複の警告 | `app/src/main/java/app/qrikkiyomi/ui/ScanScreen.kt`（ツールバー直下） | 使用中（v0.5.0 実装） |
 | LedgerRow | 台帳の1行（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
 | LedgerSessionRow | 台帳一覧の1件（名前・開始日時・件数・未終了） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
+| TargetDialog | 予定の件数を入れる | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.12.0 新規） |
 | KindCountRow | 種類ごとの個数（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.10.0 新規） |
 | CountModeChoice | 数え方の選択 | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.9.0 新規） |
 | WarningBanner | 安全注意（URL・密度など） | `app/src/main/java/app/qrikkiyomi/ui/Components.kt` | 使用中 |
@@ -215,6 +217,13 @@
 - 狙い：どの現場の台帳か、名前と日時で即判る。
 - バリエーション：なし。
 - v0.5.1 変更（minimal 第3回、N3-3）：既定名の台帳では補助行は件数だけ（名前自体が開始日時）。名前を変えた台帳だけ「開始日時 開始 ・ N件」を出す。台帳詳細のメタ行も同じ規則。
+
+### TargetDialog
+
+- 役割：台帳の予定の件数を入れる、直す、なくす。
+- 使う場面：連続スキャン中の件数の右、台帳の詳細のメニュー。
+- 使わない場面：数え始める前。始めるまでの手数を増やさない。
+- 状態：空（予定なし）／数字。数字以外は入らず、全角の数字は半角になる。
 
 ### KindCountRow
 
