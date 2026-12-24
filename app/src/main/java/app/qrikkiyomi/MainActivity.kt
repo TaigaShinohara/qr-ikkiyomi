@@ -452,6 +452,7 @@ class MainActivity : ComponentActivity() {
                 ).show()
             }
             model.scanState.ledgerView = LedgerView.HIDDEN
+            model.scanState.countStart = null
             // Someone who came with a picture or a text has a job to do.
             model.onboarding = null
             model.sharedImageUri = it

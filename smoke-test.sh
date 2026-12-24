@@ -91,7 +91,7 @@ fi
 
 echo "== カメラ"
 expect "連続スキャンを開始"
-expect "「連続スキャンを開始」で数えます"
+expect "下のボタンで数え始めます"
 sleep 5
 shot 01_camera
 adb shell am force-stop "$PKG"
@@ -101,6 +101,9 @@ expect "連続スキャンを開始"
 
 echo "== 台帳と戻る操作"
 tap "連続スキャンを開始"
+expect "どう数えますか"
+shot 02_count_mode
+tap "同じものは1回だけ"
 expect "一時停止"
 shot 02_ledger
 adb shell input keyevent 4

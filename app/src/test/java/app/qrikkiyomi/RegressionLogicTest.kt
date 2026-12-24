@@ -61,6 +61,14 @@ class RegressionLogicTest {
     }
 
     @Test
+    fun codesTheLedgerStartsWithAreNotReadAgainWhileInView() {
+        val t = LedgerReadTracker(absenceMs = 1000)
+        t.startFrom(mapOf("A" to 2, "B" to 1))
+        assertEquals(listOf("C"), t.onFrame(mapOf("A" to 2, "B" to 1, "C" to 1), 5000))
+        assertEquals(emptyList<String>(), t.onFrame(mapOf("A" to 2, "B" to 1, "C" to 1), 5033))
+    }
+
+    @Test
     fun aSingleMisreadFrameAddsNoStock() {
         val t = LedgerReadTracker()
         t.onFrame(mapOf("A" to 1), 0)

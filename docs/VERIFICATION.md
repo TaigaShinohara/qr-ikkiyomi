@@ -27,18 +27,19 @@ golden は `app/src/test/screenshots/`。
 |---|---|
 | `scan_permission.png` | スキャン：カメラ許可前の案内（起動直後の画面。v0.5.0 で連続スキャンのモード帯が加わった） |
 | `scan_image_mode.png` | スキャン：画像モード（画像＋ピン2件＋結果リスト、Wi-Fi パスワード伏字を含む） |
-| `scan_ledger_active.png` | スキャン：連続モード作業中（SessionCounter＋台帳リスト＋重複警告。プレビュー部は許可案内で代替） |
+| `scan_ledger_active.png` | スキャン：連続モード作業中（SessionCounter＋台帳リスト＋読み済みの警告。プレビュー部は許可案内で代替） |
 | `ledger_list.png` | 台帳一覧：終了済み1件＋未終了1件 |
-| `ledger_detail.png` | 台帳詳細：読み取り順の行＋重複チップ＋CSV 書き出し |
+| `ledger_detail.png` | 台帳詳細：読み取り順の行＋「2個目」の注記＋CSV 書き出し |
 | `create_url.png` | 作る：URL 入力済み（ライブプレビュー付き） |
 | `library_empty.png` | 宝箱：0件の空案内 |
 | `library_entries.png` | 宝箱：作成1件＋読取2件（お気に入り・フォルダ・メモあり） |
-| `settings.png` | 設定：初期値＋保存3件（v0.5.0 で「連続スキャンで重複を警告」が加わった） |
+| `settings.png` | 設定：初期値＋保存3件（v0.5.0 で「連続スキャンで重複を警告」が加わり、v0.9.0 で「読み済みを知らせる」に改めた） |
 | `result_short_url.png` | 結果シート：短縮 URL（ホスト確認＋警告バナー） |
 | `result_barcode.png` | 結果シート：商品バーコード（QR は作り直したものだと添える、v0.6.0） |
 | `result_malformed_host.png` | 結果シート：表記のおかしいドメインへの強い警告（v0.6.0） |
 | `ledger_entry.png` | 台帳の行を開いた中（全文と削除、v0.7.0） |
 | `large_text_ledger_active.png` | 連続スキャン：幅320dp・文字200%・1234件（v0.7.0） |
+| `count_mode_choice.png`・`light_…` | 数え始める前の、数え方の選択（v0.9.0） |
 | `onboarding_*.png` | 初回の案内：全13ページ、明るい配色3枚、幅320dp・文字200%の4枚（v0.8.0） |
 | `light_*.png` | 明るい配色の4画面（連続スキャン・作る・結果シートは v0.6.0、台帳詳細は v0.7.0） |
 
@@ -143,6 +144,13 @@ golden は `app/src/test/screenshots/`。
   あわせて修飾子 `-night` でダーク配色に固定し golden を安定させる。
 
 ## 直近の実行結果
+
+2026-12-24 v0.9.0（数え方の選択と、見つけた分から数え始める入口）：
+
+- 全テスト172件合格、lint エラー0件。変わった見本8枚と新規2枚を目視した。
+- release ビルドとエミュレータでの通し操作は CI の結果を正とする。
+- 実カメラで「この○件から数える」を押したとき、写ったままの分が
+  二重に数えられないことは**実機未確認**（規則は単体テストで確認）。
 
 2026-12-24 v0.8.0（初回のオンボーディング。設計は `docs/ONBOARDING.md`）：
 

@@ -1,7 +1,6 @@
 package app.qrikkiyomi.ui
 
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -41,13 +42,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.qrikkiyomi.core.CodeClassifier
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.LedgerCsv
 import app.qrikkiyomi.core.hasDefaultName
 import app.qrikkiyomi.core.LedgerEntry
@@ -99,19 +100,18 @@ fun LedgerSessionRow(session: LedgerSession, onClick: () -> Unit) {
 
 /**
  * Catalog: LedgerRow — one scan inside a session, with its sequence number.
- * Every row of a repeated content carries the 重複 marker, the first one
- * too: at a reception desk both are "the duplicate pair". (The CSV marks
- * only 2nd-and-later rows; see LedgerCsv.)
+ * A repeated content says which one it is ("2個目") from the second on —
+ * the same rows the CSV marks.
  */
 @Composable
-private fun LedgerRow(index: Int, entry: LedgerEntry, duplicated: Boolean, onClick: () -> Unit) {
+private fun LedgerRow(index: Int, entry: LedgerEntry, nth: Int, onClick: () -> Unit) {
     CodeRow(
         title = RowText.title(entry.rawValue, entry.kind),
         modifier = Modifier.clickable(onClick = onClick),
         badge = { NumberBadge(index + 1) },
         note = { KindNote(entry.rawValue, entry.kind, entry.formatName) },
     ) {
-        if (duplicated) DuplicateChip()
+        if (nth > 1) RowNote("${nth}個目")
         RowNote(ledgerTime(entry.scannedAt))
     }
 }
@@ -129,14 +129,14 @@ fun LedgerRows(
     onDelete: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dupRaws = remember(session.entries) { session.duplicateRaws() }
+    val nths = remember(session.entries) { session.occurrences() }
     var openId by remember(session.id) { mutableStateOf<String?>(null) }
     val last = session.entries.size - 1
     LazyColumn(modifier = modifier.fillMaxWidth()) {
         items(session.entries.size, key = { session.entries[if (newestFirst) last - it else it].id }) {
             val index = if (newestFirst) last - it else it
             val entry = session.entries[index]
-            LedgerRow(index, entry, entry.rawValue in dupRaws, onClick = { openId = entry.id })
+            LedgerRow(index, entry, nths[index], onClick = { openId = entry.id })
         }
     }
     val openIndex = session.entries.indexOfFirst { it.id == openId }
@@ -145,7 +145,7 @@ fun LedgerRows(
         LedgerEntrySheet(
             index = openIndex,
             entry = entry,
-            duplicated = entry.rawValue in dupRaws,
+            nth = nths[openIndex],
             onDelete = {
                 openId = null
                 onDelete(entry.id)
@@ -161,12 +161,12 @@ fun LedgerRows(
 private fun LedgerEntrySheet(
     index: Int,
     entry: LedgerEntry,
-    duplicated: Boolean,
+    nth: Int,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        LedgerEntryContent(index, entry, duplicated, onDelete)
+        LedgerEntryContent(index, entry, nth, onDelete)
     }
 }
 
@@ -174,7 +174,7 @@ private fun LedgerEntrySheet(
 internal fun LedgerEntryContent(
     index: Int,
     entry: LedgerEntry,
-    duplicated: Boolean,
+    nth: Int,
     onDelete: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -188,7 +188,7 @@ internal fun LedgerEntryContent(
         ) {
             NumberBadge(index + 1)
             TypeChip(entry.kind)
-            if (duplicated) DuplicateChip()
+            if (nth > 1) RowNote("${nth}個目")
             RowNote(ledgerTime(entry.scannedAt))
         }
         Spacer(Modifier.height(QrSpacing.md))
@@ -225,17 +225,31 @@ internal fun LedgerEntryContent(
     }
 }
 
-/** The 重複 marker, in the warning role colours so it reads as one. */
+/** Catalog: CountModeChoice — asked once, right before counting starts. */
 @Composable
-fun DuplicateChip() {
-    val (bg, fg) = warningColors(strong = false)
-    Box(
-        modifier = Modifier.clip(MaterialTheme.shapes.small).background(bg)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        Text("重複", style = MaterialTheme.typography.labelMedium, color = fg)
+internal fun CountModeContent(onChoose: (CountMode) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = QrSpacing.xl)) {
+        Text(
+            "どう数えますか",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(horizontal = QrSpacing.gutter, vertical = QrSpacing.sm),
+        )
+        CodeRow(
+            title = COUNT_ONCE,
+            modifier = Modifier.clickable { onChoose(CountMode.ONCE) },
+            badge = { IconBadge(Icons.Filled.ConfirmationNumber, contentDescription = null) },
+            note = { RowNote("受付や入場に。2度目は足しません") },
+        ) {}
+        CodeRow(
+            title = "個数を数える",
+            modifier = Modifier.clickable { onChoose(CountMode.EACH) },
+            badge = { IconBadge(Icons.Filled.Inventory2, contentDescription = null) },
+            note = { RowNote("棚卸しに。同じ商品も足します") },
+        ) {}
     }
 }
+
+private const val COUNT_ONCE = "同じものは1回だけ"
 
 /** The bar is part of the page, not a band of its own colour. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -289,6 +303,7 @@ fun LedgerDetailView(
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     val countLabel = remember(session.entries) { session.countLabel() }
+    val modeLabel = if (session.countMode == CountMode.ONCE) " ・ $COUNT_ONCE" else ""
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -331,11 +346,11 @@ fun LedgerDetailView(
                 // the end / open state instead of repeating it.
                 if (session.hasDefaultName()) {
                     (session.endedAt?.let { "${QrFactory.formatTimestamp(it)} 終了" } ?: "未終了") +
-                        " ・ $countLabel"
+                        " ・ $countLabel$modeLabel"
                 } else {
                     "${QrFactory.formatTimestamp(session.startedAt)} 開始" +
                         (session.endedAt?.let { " 〜 ${QrFactory.formatTimestamp(it)} 終了" } ?: " ・ 未終了") +
-                        "\n$countLabel"
+                        "\n$countLabel$modeLabel"
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

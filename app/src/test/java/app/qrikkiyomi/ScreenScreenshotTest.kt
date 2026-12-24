@@ -9,11 +9,13 @@ import androidx.compose.runtime.Composable
 import app.qrikkiyomi.core.CodeKind
 import app.qrikkiyomi.core.CreateType
 import app.qrikkiyomi.core.Entry
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerEntry
 import app.qrikkiyomi.core.LedgerSession
 import app.qrikkiyomi.core.Origin
 import app.qrikkiyomi.ui.CreateScreen
+import app.qrikkiyomi.ui.CountModeContent
 import app.qrikkiyomi.ui.CreateState
 import app.qrikkiyomi.ui.DetectedCode
 import app.qrikkiyomi.ui.LedgerEntryContent
@@ -149,6 +151,11 @@ class ScreenScreenshotTest {
         ),
     )
 
+    /** A reception desk that has just seen a ticket for the second time. */
+    private fun receptionFixture(): LedgerSession = ledgerFixture().run {
+        copy(endedAt = null, entries = entries.take(2), countMode = CountMode.ONCE)
+    }
+
     /** First launch: no camera permission yet — reason first, then the ask. */
     @Test
     fun scan_permissionRationale() {
@@ -197,8 +204,8 @@ class ScreenScreenshotTest {
 
     /**
      * Phase 2 (v0.5.0): continuous mode mid-session — the counter
-     * (3件・重複警告）, the desk actions, and the ledger rows
-     * newest-first with the duplicate pair marked. (v0.5.1 MINIMAL
+     * (2件・読み済みの警告）, the desk actions, and the ledger rows
+     * newest-first. (v0.5.1 MINIMAL
      * round 3: the counter's 直近 copy and 一時停止中 chip are gone —
      * the top ledger row and the pause button's label carry them.)
      * The preview area shows the permission rationale because
@@ -207,7 +214,7 @@ class ScreenScreenshotTest {
      */
     @Test
     fun scan_ledgerActive() {
-        val session = ledgerFixture().copy(endedAt = null)
+        val session = receptionFixture()
         val state = ScanState().apply {
             continuousMode = true
             activeSessionId = session.id
@@ -217,6 +224,18 @@ class ScreenScreenshotTest {
             "scan_ledger_active.png",
             scanScreenContent(state, ledgers = listOf(session), activeSession = session),
         )
+    }
+
+    /** v0.9.0: the one question before counting. */
+    @Test
+    fun count_modeChoice() {
+        shot("count_mode_choice.png") { CountModeContent(onChoose = {}) }
+    }
+
+    @Test
+    @Config(qualifiers = LIGHT)
+    fun light_count_modeChoice() {
+        shot("light_count_mode_choice.png") { CountModeContent(onChoose = {}) }
     }
 
     /** Phase 2: the ledger book — one finished, one unfinished session. */
@@ -421,7 +440,7 @@ class ScreenScreenshotTest {
     @Test
     @Config(qualifiers = LIGHT)
     fun light_scan_ledgerActive() {
-        val session = ledgerFixture().copy(endedAt = null)
+        val session = receptionFixture()
         val state = ScanState().apply {
             continuousMode = true
             activeSessionId = session.id
@@ -477,7 +496,7 @@ class ScreenScreenshotTest {
     fun ledger_entry() {
         val entry = ledgerFixture().entries[2]
         shot("ledger_entry.png") {
-            LedgerEntryContent(index = 2, entry = entry, duplicated = true, onDelete = {})
+            LedgerEntryContent(index = 2, entry = entry, nth = 2, onDelete = {})
         }
     }
 

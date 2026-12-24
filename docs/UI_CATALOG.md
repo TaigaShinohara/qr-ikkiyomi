@@ -1,6 +1,7 @@
 # UIカタログ：QRいっき読み
 
 - 最終更新：2026-12-24
+- v0.9.0 での変更（2026-12-24）：①**CountModeChoice** を追加。数え始める前に1回だけ、数え方を2行（CodeRow）から選ぶ。②**DuplicateChip** を廃止。「個数を数える」での2回目以降は、警告色ではない「2個目」の注記（RowNote）で示す。③開始ボタンは、見つけたコードがあると「この6件から数える」になる。
 - v0.8.0 での追加（2026-12-24、`docs/ONBOARDING.md`）：①初回だけの **OnboardingScreen**。絵は CodeRow・NumberBadge など既存の部品で組み、イラストは使わない。②**ProgressDots**：5つの窓で現在地だけを示す。総数は見せない。③**ChoiceButton**：押すと答えと「次へ」を兼ねる選択肢。どちらもオンボーディング専用。④設定に「使い方を見る」を追加。
 - v0.7.0 での変更（2026-12-23、アート方針 v1.2「番号でつなぐ」）：①**CodeRow** を新設し、結果リスト・LedgerRow・HistoryRow・LedgerSessionRow の骨組みを1つにした。種別は行の中のアイコンで示し、TypeChip の段をなくして3行から2行にした。②**NumberBadge** を新設し、ピンと一覧の番号を同じ部品にした（32dp）。③SessionCounter の件数を72spにし、重複の警告をその右に置いた。④台帳の行の×をなくし、行を開いた先に削除を置いた（確認あり）。台帳の改名と削除は右上のメニューへ。⑤CSVの書き出しを、終了した台帳の主ボタンにした。⑥補助ボタンの文字、スイッチ、ズーム、チップのアイコンを中立色にした。⑦「作る」の QR を左右16dpの内側に収め、貼り付けを入力欄の中へ移した。⑧余白と寸法の規定外の値をなくした。⑨文字を大きくしたとき、ボタンと行が下へ伸びるようにした。
 - v0.6.0 での追いつき（2026-12-23、厳しいレビューへの対応。詳細は `docs/STRICT_REVIEW_2026-12-23.md`）：①WarningBanner に、作業中に現れる警告を読み上げる `announce` を追加。②保存できないときの帯（SaveFailedBanner）を全画面の上端に追加。保存できるまで消えない。③QR 以外を読んだときの QrPreview に「元のコードは◯◯です」を添える（ReencodedNote）。④台帳の行削除に確認を追加。⑤SessionCounter と台帳の件数は、重複があるときだけ種類数を添える。⑥戻る操作で、台帳→一覧→カメラ、画像→カメラ、ほかのタブ→スキャンと1段ずつ戻る。⑦設定に「使用しているソフトウェア」を追加。
@@ -39,7 +40,7 @@
 | SessionCounter | 連続モードの件数と重複の警告 | `app/src/main/java/app/qrikkiyomi/ui/ScanScreen.kt`（ツールバー直下） | 使用中（v0.5.0 実装） |
 | LedgerRow | 台帳の1行（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
 | LedgerSessionRow | 台帳一覧の1件（名前・開始日時・件数・未終了） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
-| DuplicateChip | 重複の目印（警告の役割色） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
+| CountModeChoice | 数え方の選択 | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.9.0 新規） |
 | WarningBanner | 安全注意（URL・密度など） | `app/src/main/java/app/qrikkiyomi/ui/Components.kt` | 使用中 |
 | EmptyGuide | 空状態の一文＋次の行動 | `app/src/main/java/app/qrikkiyomi/ui/Components.kt` | 使用中 |
 | FolderChipRow | フォルダ絞り込み | `app/src/main/java/app/qrikkiyomi/ui/Components.kt` | 使用中 |
@@ -184,7 +185,7 @@
 
 ### SessionCounter
 
-- 役割：連続モード中の合計件数と重複警告を常時示す。
+- 役割：連続モード中の合計件数と、数えなかった読み済みの警告を示す。
 - 使う場面：連続スキャンモード。
 - 使わない場面：通常スキャン。
 - 状態：通常／重複警告（振動と連動）／一時停止（ボタンのラベルで示す）。
@@ -198,8 +199,8 @@
 
 - 役割：台帳の中の読み取り1件を、読み取り順の番号とともに示す（CodeRow の一種）。
 - 使う場面：連続モード中の台帳リスト（新しい順）、台帳詳細（読み取り順）。
-- 状態：通常／重複（DuplicateChip 併記）。
-- 狙い：紙の台帳の行そのもの。番号で「何件目か」が数えられ、重複が目で拾える。
+- 状態：通常／2回目以降（「2個目」の注記を併記）。
+- 狙い：紙の台帳の行そのもの。番号で「何件目か」、注記で「何個目か」が分かる。
 - 操作：タップで全文を開く。削除はその中（確認あり）。開いた行は一覧側が覚えるので、読み取りで行が押し下げられても閉じない。
 
 ### LedgerSessionRow
@@ -212,14 +213,12 @@
 - バリエーション：なし。
 - v0.5.1 変更（minimal 第3回、N3-3）：既定名の台帳では補助行は件数だけ（名前自体が開始日時）。名前を変えた台帳だけ「開始日時 開始 ・ N件」を出す。台帳詳細のメタ行も同じ規則。
 
-### DuplicateChip
+### CountModeChoice
 
-- 役割：「この内容は台帳内に複数ある」を示す目印。
-- 使う場面：LedgerRow（重複ペアの両行に付ける。受付では両方が“読み済み側”のため）。
-- 使わない場面：CSV（そちらは2行目以降に「重複」と入れる、LedgerCsv の領分）。
-- 状態：通常のみ。
-- アート方針との対応：警告の役割色（WarningBanner と同じ QrRoleColors）を使う唯一のチップ。色に意味がある場面にだけ色を使う（§3）。
-- バリエーション：文言のみ変更可。
+- 役割：「同じものは1回だけ」か「個数を数える」かを、数え始める前に選ぶ。
+- 使う場面：開始ボタンを押した直後のシート。押すとすぐ始まる。
+- 使わない場面：作業の途中（数え方は変えない）、台帳の再開。
+- 狙い：数え方の取り違えを防ぐ。どちらに向くかを、注記の場面の言葉で伝える。
 
 ### WarningBanner
 

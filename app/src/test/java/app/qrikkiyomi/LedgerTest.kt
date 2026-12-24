@@ -1,6 +1,7 @@
 package app.qrikkiyomi
 
 import app.qrikkiyomi.core.CodeKind
+import app.qrikkiyomi.core.CountMode
 import app.qrikkiyomi.core.LedgerAddOutcome
 import app.qrikkiyomi.core.LedgerCsv
 import app.qrikkiyomi.core.LedgerEntry
@@ -48,22 +49,36 @@ class LedgerTest {
     }
 
     @Test
-    fun withScan_duplicateIsKeptAsItsOwnRowAndReported() {
+    fun withScan_eachCountsARepeatAsOneMore() {
         val first = session().withScan(entry("4901234567890", t0)).first
         val (s, outcome) = first.withScan(entry("4901234567890", t0 + 1000))
-        // The row is kept (inventory counts scans) AND reported as a
-        // duplicate (the reception desk's "already read" signal).
-        assertEquals(LedgerAddOutcome.DUPLICATE, outcome)
+        assertEquals(LedgerAddOutcome.ADDED, outcome)
         assertEquals(2, s.entries.size)
     }
 
     @Test
-    fun duplicateRaws_and_isRepeat_markSecondOccurrenceOnwards() {
+    fun withScan_onceReportsARepeatAndLeavesTheCountAlone() {
+        val first = session().copy(countMode = CountMode.ONCE).withScan(entry("ticket", t0)).first
+        val (s, outcome) = first.withScan(entry("ticket", t0 + 1000))
+        assertEquals(LedgerAddOutcome.DUPLICATE, outcome)
+        assertEquals(first, s)
+    }
+
+    @Test
+    fun countModeIsSavedAndOlderSessionsCountEach() {
+        val once = session(listOf(entry("A", t0))).copy(countMode = CountMode.ONCE)
+        assertEquals(once, ledgerSessionFromJson(once.toJson()))
+        val old = once.toJson().apply { remove("countMode") }
+        assertEquals(CountMode.EACH, ledgerSessionFromJson(old).countMode)
+    }
+
+    @Test
+    fun occurrences_and_isRepeat_markSecondOccurrenceOnwards() {
         val a1 = entry("A", t0, "a1")
         val b1 = entry("B", t0 + 1, "b1")
         val a2 = entry("A", t0 + 2, "a2")
         val s = session(listOf(a1, b1, a2))
-        assertEquals(setOf("A"), s.duplicateRaws())
+        assertEquals(listOf(1, 1, 2), s.occurrences())
         assertFalse(s.isRepeat(a1))
         assertFalse(s.isRepeat(b1))
         assertTrue(s.isRepeat(a2))

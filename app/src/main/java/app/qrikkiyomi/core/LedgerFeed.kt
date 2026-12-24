@@ -65,6 +65,15 @@ class LedgerReadTracker(private val absenceMs: Long = ABSENCE_MS) {
         return fresh
     }
 
+    /**
+     * Starts from codes that are already counted, so that the ones still in
+     * view are not read a second time.
+     */
+    fun startFrom(counts: Map<String, Int>) {
+        present.clear()
+        counts.forEach { (raw, count) -> present[raw] = Seen(counted = count) }
+    }
+
     fun reset() = present.clear()
 
     companion object {
