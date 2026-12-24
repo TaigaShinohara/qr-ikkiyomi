@@ -434,10 +434,11 @@ fun HistoryRow(entry: Entry, onClick: () -> Unit, onToggleFavorite: () -> Unit) 
  * would outshout the numbers and the main action.
  */
 @Composable
-fun QrSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+fun QrSwitch(checked: Boolean, modifier: Modifier = Modifier, onCheckedChange: (Boolean) -> Unit) {
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
+        modifier = modifier,
         colors = SwitchDefaults.colors(
             checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
             checkedTrackColor = MaterialTheme.colorScheme.secondary,

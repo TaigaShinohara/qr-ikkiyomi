@@ -505,6 +505,7 @@ fun ScanScreen(
     autoSaveOnDetect: Boolean,
     autoCopyOnDetect: Boolean,
     vibrateOnDetect: Boolean,
+    soundOnDetect: Boolean,
     multiHintDone: Boolean,
     onMultiHintDone: () -> Unit,
     // v0.8.0: the first-run hint points to 連続スキャン instead.
@@ -686,6 +687,19 @@ fun ScanScreen(
             .mapNotNull { byRaw[it] }
     }
 
+    val sounds = rememberReadSounds()
+
+    /** Tells the hand, and the ear if asked to, that something was read. */
+    fun signalRead() {
+        if (vibrateOnDetect) vibrateOnce(context)
+        if (soundOnDetect) sounds.read()
+    }
+
+    fun signalDuplicate() {
+        vibrateDuplicate(context)
+        if (soundOnDetect) sounds.duplicate()
+    }
+
     fun saveAppeared(fresh: List<DetectedCode>) {
         // A picture for the ledger is ledger work, too: not history.
         if (!autoSaveOnDetect || state.continuousMode) return
@@ -740,8 +754,8 @@ fun ScanScreen(
         val duplicate = result.duplicates > 0
         state.lastLedgerDuplicate = duplicate
         when {
-            duplicate && warnOnLedgerDuplicate -> vibrateDuplicate(context)
-            result.added > 0 && vibrateOnDetect -> vibrateOnce(context)
+            duplicate && warnOnLedgerDuplicate -> signalDuplicate()
+            result.added > 0 -> signalRead()
         }
     }
 
@@ -781,7 +795,7 @@ fun ScanScreen(
         // R-2 / UX-2: vibrate once when the set grows, never per code.
         // Phase 2: in continuous mode the ledger feed owns the
         // feedback (a read must be felt as "recorded", not "seen").
-        if (grew && vibrateOnDetect && !state.continuousMode) vibrateOnce(context)
+        if (grew && !state.continuousMode) signalRead()
 
         if (fromImage) {
             // A still image is a single shot: replace wholesale.

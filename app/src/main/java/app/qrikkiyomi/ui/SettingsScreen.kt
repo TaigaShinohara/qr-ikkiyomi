@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 
@@ -37,6 +39,8 @@ fun SettingsScreen(
     onToggleAutoCopyOnDetect: (Boolean) -> Unit,
     vibrateOnDetect: Boolean,
     onToggleVibrate: (Boolean) -> Unit,
+    soundOnDetect: Boolean,
+    onToggleSound: (Boolean) -> Unit,
     warnOnLedgerDuplicate: Boolean,
     onToggleWarnOnLedgerDuplicate: (Boolean) -> Unit,
     autoDeleteDays: Int,
@@ -134,6 +138,26 @@ fun SettingsScreen(
                 Text("検出時に振動", style = MaterialTheme.typography.bodyLarge)
             }
             QrSwitch(checked = vibrateOnDetect, onCheckedChange = onToggleVibrate)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        val sounds = rememberReadSounds()
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = QrSize.touch),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("検出時に音を鳴らす", style = MaterialTheme.typography.bodyLarge)
+            }
+            QrSwitch(
+                checked = soundOnDetect,
+                modifier = Modifier.semantics { contentDescription = "検出時に音を鳴らす" },
+                onCheckedChange = { on ->
+                    // Turning it on lets the user hear it, and its volume.
+                    if (on) sounds.read()
+                    onToggleSound(on)
+                },
+            )
         }
 
         Spacer(Modifier.height(16.dp))
