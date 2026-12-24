@@ -353,6 +353,27 @@ class RegressionUiTest {
         assertEquals(listOf("a", "b"), addPicture(CountMode.ONCE, "台帳に1件足す"))
 
     @Test
+    fun aLedgerShowsWhatItLacksComparedWithAnother() {
+        Store(context).saveLedgers(
+            listOf(ledger("now", "a", "c"), ledger("before", "a", "a", "b").copy(name = "先月")),
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val m = model(scenario)
+            scenario.onActivity {
+                m.scanState.ledgerDetailId = "now"
+                m.scanState.ledgerView = LedgerView.DETAIL
+            }
+            waitFor("個数をCSVで書き出す")
+            rule.onNodeWithContentDescription("台帳の操作").performClick()
+            tap("ほかの台帳と比べる")
+            tap("先月")
+            waitFor("「先月」と比べて")
+            waitFor("足りない 2件")
+            waitFor("増えた 1件")
+        }
+    }
+
+    @Test
     fun aPictureCanBeChosenWhileCounting() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val m = model(scenario)

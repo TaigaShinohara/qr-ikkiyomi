@@ -126,14 +126,17 @@ private fun LedgerRow(index: Int, entry: LedgerEntry, nth: Int, onClick: () -> U
 
 /** Catalog: KindCountRow — one content of a ledger and how many there are. */
 @Composable
-private fun KindCountRow(item: KindCount, onClick: () -> Unit) {
+private fun KindCountRow(item: KindCount, onClick: (() -> Unit)?) {
     val entry = item.latest
+    // A row that opens nothing has to say all of it here.
+    val lines = if (onClick == null) Int.MAX_VALUE else 1
     CodeRow(
         title = RowText.title(entry.rawValue, entry.kind),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
         badge = { IconBadge(kindIcon(entry.kind), entry.kind.label) },
-        note = { RowNote(kindWords(entry.rawValue, entry.kind, entry.formatName)) },
+        note = { RowNote(kindWords(entry.rawValue, entry.kind, entry.formatName), maxLines = lines) },
         trailingStays = true,
+        titleLines = lines,
     ) {
         Text("${item.count}個", style = MaterialTheme.typography.titleMedium)
     }
@@ -321,6 +324,8 @@ fun LedgerListView(
 @Composable
 fun LedgerDetailView(
     session: LedgerSession,
+    /** The ledgers this one can be compared with. */
+    others: List<LedgerSession>,
     onBack: () -> Unit,
     onResume: (LedgerSession) -> Unit,
     onEnd: (LedgerSession) -> Unit,
@@ -334,6 +339,7 @@ fun LedgerDetailView(
     var renameOpen by remember { mutableStateOf(false) }
     var targetOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
+    var compareOpen by remember { mutableStateOf(false) }
     val countLabel = listOfNotNull(
         remember(session.entries) { session.countLabel() },
         session.targetLabel(),
@@ -374,6 +380,15 @@ fun LedgerDetailView(
                                 targetOpen = true
                             },
                         )
+                        if (others.isNotEmpty() && session.entries.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("ほかの台帳と比べる") },
+                                onClick = {
+                                    menuOpen = false
+                                    compareOpen = true
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("台帳を削除", color = MaterialTheme.colorScheme.error) },
                             onClick = {
@@ -456,6 +471,13 @@ fun LedgerDetailView(
         }
     }
 
+    if (compareOpen) {
+        var other by remember { mutableStateOf<LedgerSession?>(null) }
+        ModalBottomSheet(onDismissRequest = { compareOpen = false }) {
+            LedgerCompareContent(session, others, other, onChoose = { other = it })
+        }
+    }
+
     if (targetOpen) {
         TargetDialog(session.target, onSet = { onTarget(session, it) }, onDismiss = { targetOpen = false })
     }
@@ -508,6 +530,46 @@ fun LedgerDetailView(
         )
     }
 }
+
+/**
+ * Catalog: LedgerCompare — asks for the other ledger, then shows what this
+ * one lacks first: that is what has to be looked for.
+ */
+@Composable
+internal fun LedgerCompareContent(
+    session: LedgerSession,
+    others: List<LedgerSession>,
+    other: LedgerSession?,
+    onChoose: (LedgerSession) -> Unit,
+) {
+    val diff = remember(session, other) { other?.let { session.diffFrom(it) } }
+    LazyColumn(modifier = Modifier.fillMaxWidth().padding(bottom = QrSpacing.xl)) {
+        item {
+            Text(
+                if (other == null) "どの台帳と比べますか" else "「${other.name}」と比べて",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(horizontal = QrSpacing.gutter, vertical = QrSpacing.sm),
+            )
+        }
+        if (diff == null) {
+            items(others, key = { it.id }) { s -> LedgerSessionRow(s, onClick = { onChoose(s) }) }
+        } else {
+            if (diff.missing.isEmpty()) item { DiffHeading("足りないものはありません") }
+            for ((label, rows) in listOf("足りない" to diff.missing, "増えた" to diff.extra)) {
+                if (rows.isEmpty()) continue
+                item { DiffHeading("$label ${rows.sumOf { it.count }}件") }
+                items(rows) { KindCountRow(it, onClick = null) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiffHeading(text: String) = Text(
+    text,
+    style = MaterialTheme.typography.titleMedium,
+    modifier = Modifier.padding(horizontal = QrSpacing.gutter, vertical = QrSpacing.sm),
+)
 
 /** Asks how many reads are expected. An empty field means no such number. */
 @Composable

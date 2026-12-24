@@ -1,6 +1,7 @@
 # UIカタログ：QRいっき読み
 
 - 最終更新：2026-12-24
+- v0.14.0 での変更（2026-12-24）：**LedgerCompare** を追加。KindCountRow を、押せない行としても使う。
 - v0.13.0 での変更（2026-12-24）：連続スキャン中も ScanToolbar の「画像から読む」を使える。写真を見ている間は、SessionCounter の代わりに「台帳に3件足す」の PrimaryActionButton を出す。
 - v0.12.0 での変更（2026-12-24）：①SessionCounter の件数の右に、予定までの残り（「あと12件」）を出す。予定がなければ「予定の件数を入れる」。読み済みの警告が出ている間は、同じ場所を警告に譲る。②**TargetDialog** を追加。
 - v0.11.0 での変更（2026-12-24）：①**DetectionPin** は、連続スキャン中は台帳の行番号を示す。台帳に入っていないコードは、番号のない輪にする。②SessionCounter の「1件戻す」は、一度に入った件数に合わせて「6件戻す」になる。
@@ -44,6 +45,7 @@
 | SessionCounter | 連続モードの件数と重複の警告 | `app/src/main/java/app/qrikkiyomi/ui/ScanScreen.kt`（ツールバー直下） | 使用中（v0.5.0 実装） |
 | LedgerRow | 台帳の1行（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
 | LedgerSessionRow | 台帳一覧の1件（名前・開始日時・件数・未終了） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.5.0 新規） |
+| LedgerCompare | ほかの台帳と比べ、足りないものを示す | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.14.0 新規） |
 | TargetDialog | 予定の件数を入れる | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.12.0 新規） |
 | KindCountRow | 種類ごとの個数（CodeRow の一種） | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.10.0 新規） |
 | CountModeChoice | 数え方の選択 | `app/src/main/java/app/qrikkiyomi/ui/LedgerViews.kt` | 使用中（v0.9.0 新規） |
@@ -218,6 +220,13 @@
 - 狙い：どの現場の台帳か、名前と日時で即判る。
 - バリエーション：なし。
 - v0.5.1 変更（minimal 第3回、N3-3）：既定名の台帳では補助行は件数だけ（名前自体が開始日時）。名前を変えた台帳だけ「開始日時 開始 ・ N件」を出す。台帳詳細のメタ行も同じ規則。
+
+### LedgerCompare
+
+- 役割：比べる台帳を選び、足りないものと増えたものを示す。
+- 使う場面：台帳の詳細のメニュー。比べられる台帳がなければ、メニューに出さない。
+- 使わない場面：連続スキャン中。
+- 状態：台帳を選ぶ／差がある／足りないものがない。
 
 ### TargetDialog
 

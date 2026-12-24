@@ -51,6 +51,9 @@ enum class CountMode {
 /** One content of a session: its latest read, and how many there are. */
 data class KindCount(val latest: LedgerEntry, val count: Int)
 
+/** What a ledger lacks, and has on top, compared with another one. */
+data class LedgerDiff(val missing: List<KindCount>, val extra: List<KindCount>)
+
 /** One stretch of continuous scanning, start to finish. */
 data class LedgerSession(
     val id: String = UUID.randomUUID().toString(),
@@ -100,6 +103,23 @@ data class LedgerSession(
     /** How often each content was read, in the order they were first read. */
     fun kindCounts(): List<KindCount> =
         entries.groupBy { it.rawValue }.values.map { KindCount(latest = it.last(), count = it.size) }
+
+    /**
+     * Compares the contents with those of [other]. Numbers count only when
+     * both ledgers counted them; otherwise a content is there or it is not.
+     */
+    fun diffFrom(other: LedgerSession): LedgerDiff {
+        val numbers = countMode == CountMode.EACH && other.countMode == CountMode.EACH
+        fun surplus(of: LedgerSession, over: LedgerSession): List<KindCount> {
+            val there = over.kindCounts().associate { it.latest.rawValue to it.count }
+            return of.kindCounts().mapNotNull { k ->
+                val has = there[k.latest.rawValue] ?: 0
+                val more = if (numbers) k.count - has else if (has == 0) 1 else 0
+                k.copy(count = more).takeIf { more > 0 }
+            }
+        }
+        return LedgerDiff(missing = surplus(other, this), extra = surplus(this, other))
+    }
 
     /**
      * v0.6.0: how many different contents were read. The row count

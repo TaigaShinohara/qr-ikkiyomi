@@ -42,6 +42,7 @@ golden は `app/src/test/screenshots/`。
 | `ledger_detail_once.png` | 台帳詳細：「同じものは1回だけ」。個数の一覧は出ない（v0.10.0） |
 | `large_text_ledger_detail.png` | 台帳詳細：未終了、幅320dp・文字200%（v0.10.0） |
 | `detection_pins.png` | 映像に重ねる印：番号2桁・3桁、数に入っていない輪（v0.11.0） |
+| `ledger_diff.png`・`large_text_ledger_diff.png` | ほかの台帳と比べた結果：標準・幅320dp 文字200%（v0.14.0） |
 | `scan_ledger_picture.png` | 連続モード作業中に写真を見ているところ：足す件数と読み済みの印（v0.13.0） |
 | `scan_ledger_target.png`・`scan_ledger_no_target.png` | 連続モード作業中：予定の件数あり（残り）・なし（v0.12.0） |
 | `large_text_ledger_target.png` | 同じく予定を超えたとき：幅320dp・文字200%（v0.12.0） |
@@ -150,6 +151,10 @@ golden は `app/src/test/screenshots/`。
   あわせて修飾子 `-night` でダーク配色に固定し golden を安定させる。
 
 ## 直近の実行結果
+
+2026-12-24 v0.14.0（台帳どうしの比較）：
+
+- 全テスト193件合格、lint エラー0件。新規2枚を目視した。
 
 2026-12-24 v0.13.0（写真から足す）：
 

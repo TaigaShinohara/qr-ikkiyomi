@@ -1044,6 +1044,7 @@ fun ScanScreen(
         } else {
             LedgerDetailView(
                 session = detail,
+                others = ledgers.filter { it.id != detail.id && it.entries.isNotEmpty() },
                 onBack = { state.ledgerView = LedgerView.LIST },
                 onResume = { state.enterContinuousMode(it.id) },
                 onEnd = { onLedgerEnd(it.id) },
